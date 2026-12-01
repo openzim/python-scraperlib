@@ -32,6 +32,14 @@ def handle_user_provided_file(
     if not source or not str(source).strip():
         return None
 
+    is_url = str(source).startswith("http")
+    if not is_url:
+        source = pathlib.Path(source).expanduser().resolve()
+        if not source.exists():
+            raise OSError(f"{source} could not be found.")
+        if nocopy:
+            return source
+
     if not dest:
         dest = pathlib.Path(
             tempfile.NamedTemporaryFile(
@@ -39,19 +47,13 @@ def handle_user_provided_file(
             ).name
         )
 
-    if str(source).startswith("http"):
+    if is_url:
         from zimscraperlib.download import stream_file  # noqa: PLC0415
 
         logger.debug(f"download {source} -> {dest}")
         headers = {"User-Agent": user_agent} if user_agent else None
         stream_file(url=str(source), fpath=dest, headers=headers)
     else:
-        source = pathlib.Path(source).expanduser().resolve()
-        if not source.exists():
-            raise OSError(f"{source} could not be found.")
-        if nocopy:
-            return source
-
         logger.debug(f"copy {source} -> {dest}")
         shutil.copy(source, dest)
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `handle_user_provided_file` no longer leaves an empty temporary file behind when a local path is used with `nocopy=True` or does not exist (#414)
+
 ## [5.6.0] - 2026-11-20
 
 ### Added

@@ -84,6 +84,25 @@ def test_remote_indir(tmp_path: pathlib.Path, valid_http_url: str):
     assert fpath.parent == tmp_path
 
 
+@pytest.mark.parametrize("missing", [False, True])
+def test_local_indir_no_leftover_temp_file(
+    tmp_path: pathlib.Path, png_image: pathlib.Path, *, missing: bool
+):
+    in_dir = tmp_path / "in_dir"
+    in_dir.mkdir()
+    if missing:
+        with pytest.raises(IOError):
+            handle_user_provided_file(
+                source=str(tmp_path / "missing.png"), in_dir=in_dir
+            )
+    else:
+        fpath = handle_user_provided_file(
+            source=str(png_image), in_dir=in_dir, nocopy=True
+        )
+        assert fpath == png_image
+    assert list(in_dir.iterdir()) == []
+
+
 def test_remote_default_user_agent(
     valid_http_url: str, monkeypatch: pytest.MonkeyPatch
 ):
