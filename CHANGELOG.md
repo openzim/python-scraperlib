@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `Metadata` (and `CustomMetadata`/`XCustomMetadata`) now rejects an empty `io.BytesIO` or file-like value when empty is not allowed, like it already did for empty `bytes`
+
 ## [5.6.0] - 2026-11-20
 
 ### Added
