@@ -280,3 +280,49 @@ def test_unterminated_string_ending_in_escaped_quote():
         rewriter.rewrite(r'.test { content: "unterminated\" }')
         == r'.test { content: "unterminated\" }}'
     )
+
+
+@pytest.mark.parametrize(
+    "input_css, expected_css",
+    [
+        pytest.param(
+            "p { background: url(image/png;base64,iVBORw0KGgo=); }",
+            "p { background: url(data:image/png;base64,iVBORw0KGgo=); }",
+            id="unquoted_relative_base64",
+        ),
+        pytest.param(
+            'p { background: url("image/png;base64,iVBORw0KGgo="); }',
+            'p { background: url("data:image/png;base64,iVBORw0KGgo="); }',
+            id="quoted_relative_base64",
+        ),
+        pytest.param(
+            "p { background: "
+            "url('https://istmat.org/node/image/jpeg;base64,/9j/4AAQSkZJRg=='); }",
+            'p { background: url("data:image/jpeg;base64,/9j/4AAQSkZJRg=="); }',
+            id="quoted_http_resolved_base64",
+        ),
+        pytest.param(
+            "p { background: url(data://image/png;base64,iVBORw0KGgo=); }",
+            "p { background: url(data:image/png;base64,iVBORw0KGgo=); }",
+            id="data_double_slash_base64",
+        ),
+        pytest.param(
+            'p { background: url("image/png;base64,iVBOR w0KG go="); }',
+            'p { background: url("data:image/png;base64,iVBORw0KGgo="); }',
+            id="whitespace_in_base64",
+        ),
+        pytest.param(
+            "p { width= } div { background: url(image/png;base64,iVBORw0KGgo=)}",
+            "p { width= } div { background: url(data:image/png;base64,iVBORw0KGgo=)}",
+            id="fallback_regex_rewriter_base64",
+        ),
+    ],
+)
+def test_css_recover_missing_data_prefix(input_css: str, expected_css: str):
+    assert (
+        CssRewriter(
+            ArticleUrlRewriter(article_url=HttpUrl("https://istmat.org/node/42")),
+            base_href=None,
+        ).rewrite(input_css)
+        == expected_css
+    )

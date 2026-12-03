@@ -165,6 +165,97 @@ def _requote_path(path: str) -> str:
     return "%2F".join(quote(part, safe="/") for part in path.split("%2F"))
 
 
+_BASE64_MARKER_RE = re.compile(r";base64,", re.IGNORECASE)
+_MIME_SUBTYPE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+-]*")
+_MIME_PARAM_RE = re.compile(r"[A-Za-z0-9-]+(?:=[^\s;]+)?")
+_NON_B64_RE = re.compile(r"[^A-Za-z0-9+/]")
+
+# Official IANA top-level media types seen in inline data URIs.
+_VALID_MEDIA_TYPES = frozenset(
+    {
+        "application",
+        "audio",
+        "example",
+        "font",
+        "haptics",
+        "image",
+        "message",
+        "model",
+        "multipart",
+        "text",
+        "video",
+    }
+)
+
+
+def _recover_missing_data_url(item_url: str) -> str | None:
+    """Recover inline base64 data missing its ``data:`` scheme prefix.
+
+    Detects relative (``image/jpeg;base64,...``), root-relative
+    (``/image/png;base64,...``), HTTP-resolved
+    (``https://example.com/node/image/jpeg;base64,...``), and malformed
+    ``data://...`` values, stripping any fake prefix and stray whitespace in the
+    base64 payload. Returns ``None`` when ``item_url`` already has a valid
+    ``data:`` scheme or is not a recognizable malformed inline base64 payload.
+    """
+    prefix_lower = item_url[:7].lower()
+    if prefix_lower.startswith("data:") and not prefix_lower.startswith("data://"):
+        return None
+
+    marker_match = _BASE64_MARKER_RE.search(item_url)
+    if not marker_match:
+        return None
+
+    before = item_url[: marker_match.start()]
+    payload = item_url[marker_match.end() :]
+
+    if "?" in before or "#" in before:
+        return None
+
+    parts = urlsplit(before)
+    if parts.scheme == "data" and before[:7].lower() == "data://":
+        candidate_path = before[7:].lstrip("/")
+    elif parts.scheme == "" and parts.netloc.lower() in _VALID_MEDIA_TYPES:
+        candidate_path = parts.netloc + parts.path
+    elif parts.scheme in ("", "http", "https"):
+        candidate_path = parts.path
+    else:
+        return None
+
+    prefix, sep, subtype_and_params = candidate_path.rpartition("/")
+    if not sep or not subtype_and_params:
+        return None
+    mime_type = prefix.rpartition("/")[2]
+    if not mime_type:
+        return None
+    mediatype = f"{mime_type}/{subtype_and_params}"
+
+    subtype_essence, has_params, mime_params = subtype_and_params.partition(";")
+    if mime_type.lower() not in _VALID_MEDIA_TYPES:
+        return None
+    if not _MIME_SUBTYPE_RE.fullmatch(subtype_essence):
+        return None
+    if has_params and (
+        not mime_params
+        or not all(_MIME_PARAM_RE.fullmatch(param) for param in mime_params.split(";"))
+    ):
+        return None
+
+    stripped_payload = "".join(payload.split())
+    if not stripped_payload:
+        return None
+    if stripped_payload.endswith("=="):
+        core = stripped_payload[:-2]
+    elif stripped_payload.endswith("="):
+        core = stripped_payload[:-1]
+    else:
+        core = stripped_payload
+    if not core or _NON_B64_RE.search(core):
+        return None
+
+    return f"data:{mediatype};base64,{stripped_payload}"
+
+
 def _remove_dot_segments(path: str) -> str:
     """Remove '.' and '..' segments from a path, per RFC 3986 section 5.2.4
 
@@ -385,6 +476,13 @@ class ArticleUrlRewriter:
 
         try:
             item_url = item_url.strip()
+
+            if (recovered := _recover_missing_data_url(item_url)) is not None:
+                return RewriteResult(
+                    absolute_url=recovered,
+                    rewriten_url=recovered,
+                    zim_path=None,
+                )
 
             item_absolute_url = _urljoin(
                 _urljoin(self.article_url.value, base_href), item_url

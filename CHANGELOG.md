@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Recover inline base64 data missing its `data:` scheme prefix (relative, root-relative, HTTP-resolved, `//<mediatype>/...`, and `data://...`) across URL, HTML, and CSS rewriting, skip `__wb_orig_*` and JS module notifications for `data:` URLs, and avoid splitting `srcset` entries on commas inside inline data URIs (openzim/warc2zim#472, #420)
+
 ## [5.6.0] - 2026-11-20
 
 ### Added
