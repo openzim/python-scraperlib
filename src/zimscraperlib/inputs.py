@@ -32,28 +32,39 @@ def handle_user_provided_file(
     if not source or not str(source).strip():
         return None
 
-    if not dest:
-        dest = pathlib.Path(
-            tempfile.NamedTemporaryFile(
-                suffix=pathlib.Path(source).suffix, dir=in_dir, delete=False
-            ).name
-        )
-
-    if str(source).startswith("http"):
-        from zimscraperlib.download import stream_file  # noqa: PLC0415
-
-        logger.debug(f"download {source} -> {dest}")
-        headers = {"User-Agent": user_agent} if user_agent else None
-        stream_file(url=str(source), fpath=dest, headers=headers)
-    else:
+    is_url = str(source).startswith("http")
+    if not is_url:
         source = pathlib.Path(source).expanduser().resolve()
         if not source.exists():
             raise OSError(f"{source} could not be found.")
         if nocopy:
             return source
 
-        logger.debug(f"copy {source} -> {dest}")
-        shutil.copy(source, dest)
+    generated_dest = False
+    if not dest:
+        dest = pathlib.Path(
+            tempfile.NamedTemporaryFile(
+                suffix=pathlib.Path(source).suffix, dir=in_dir, delete=False
+            ).name
+        )
+        generated_dest = True
+
+    try:
+        if is_url:
+            from zimscraperlib.download import stream_file  # noqa: PLC0415
+
+            logger.debug(f"download {source} -> {dest}")
+            headers = {"User-Agent": user_agent} if user_agent else None
+            stream_file(url=str(source), fpath=dest, headers=headers)
+        else:
+            logger.debug(f"copy {source} -> {dest}")
+            shutil.copy(source, dest)
+    except Exception:
+        # do not leave the temp file generated above behind; a caller-supplied
+        # dest is left untouched
+        if generated_dest:
+            dest.unlink(missing_ok=True)
+        raise
 
     return dest
 
