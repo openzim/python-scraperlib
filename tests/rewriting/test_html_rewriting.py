@@ -1735,3 +1735,197 @@ def test_rewritten_url_attributes_keep_their_original(
         .content
         == expected_str
     )
+
+
+@pytest.mark.parametrize(
+    "input_str, expected_str",
+    [
+        pytest.param(
+            '<img src="image/jpeg;base64,/9j/4AAQSkZJRg==">',
+            '<img src="data:image/jpeg;base64,/9j/4AAQSkZJRg==">',
+            id="img_src_relative",
+        ),
+        pytest.param(
+            '<img src="/image/png;base64,iVBORw0KGgo=">',
+            '<img src="data:image/png;base64,iVBORw0KGgo=">',
+            id="img_src_root_relative",
+        ),
+        pytest.param(
+            '<img src="https://istmat.org/node/image/jpeg;base64,/9j/4AAQSkZJRg==">',
+            '<img src="data:image/jpeg;base64,/9j/4AAQSkZJRg==">',
+            id="img_src_http_resolved",
+        ),
+        pytest.param(
+            '<img src="data://image/jpeg;base64,/9j/4AAQSkZJRg==">',
+            '<img src="data:image/jpeg;base64,/9j/4AAQSkZJRg==">',
+            id="img_src_data_double_slash",
+        ),
+        pytest.param(
+            '<img src="image/jpeg;base64,/9j/4AAQ\n SkZJ\r\nRg==">',
+            '<img src="data:image/jpeg;base64,/9j/4AAQSkZJRg==">',
+            id="img_src_whitespace_in_base64",
+        ),
+        pytest.param(
+            '<a href="image/jpeg;base64,/9j/4AAQSkZJRg==">dl</a>',
+            '<a href="data:image/jpeg;base64,/9j/4AAQSkZJRg==">dl</a>',
+            id="a_href_relative",
+        ),
+        pytest.param(
+            '<a href="https://istmat.org/node/image/jpeg;base64,/9j/4AAQSkZJRg==">dl</a>',
+            '<a href="data:image/jpeg;base64,/9j/4AAQSkZJRg==">dl</a>',
+            id="a_href_http_resolved",
+        ),
+        pytest.param(
+            '<video poster="image/jpeg;base64,/9j/4AAQSkZJRg=="></video>',
+            '<video poster="data:image/jpeg;base64,/9j/4AAQSkZJRg=="></video>',
+            id="video_poster_relative",
+        ),
+        pytest.param(
+            '<video poster="data://image/png;base64,iVBORw0KGgo="></video>',
+            '<video poster="data:image/png;base64,iVBORw0KGgo="></video>',
+            id="video_poster_data_double_slash",
+        ),
+        pytest.param(
+            '<img srcset="image/png;base64,iVBORw0KGgo=">',
+            '<img srcset="data:image/png;base64,iVBORw0KGgo=">',
+            id="srcset_single_unprefixed",
+        ),
+        pytest.param(
+            '<img srcset="data:image/png;base64,iVBORw0KGgo= 1x, '
+            'https://istmat.org/img-800w.jpg 2x">',
+            '<img srcset="data:image/png;base64,iVBORw0KGgo= 1x, ../img-800w.jpg 2x">',
+            id="srcset_valid_data_and_http",
+        ),
+        pytest.param(
+            '<img srcset="image/png;base64,iVBORw0KGgo= 1x, '
+            'https://istmat.org/node/image/jpeg;base64,/9j/4AAQSkZJRg== 2x">',
+            '<img srcset="data:image/png;base64,iVBORw0KGgo= 1x, '
+            'data:image/jpeg;base64,/9j/4AAQSkZJRg== 2x">',
+            id="srcset_multiple_unprefixed",
+        ),
+        pytest.param(
+            '<img srcset="https://istmat.org/img-480w.jpg 480w, '
+            'image/png;base64,iVBORw0KGgo= 800w">',
+            '<img srcset="../img-480w.jpg 480w, '
+            'data:image/png;base64,iVBORw0KGgo= 800w">',
+            id="srcset_http_then_unprefixed",
+        ),
+        pytest.param(
+            '<img srcset="image/png;base64,iVBORw0KGgo=,'
+            'https://istmat.org/img-800w.jpg 2x">',
+            '<img srcset="data:image/png;base64,iVBORw0KGgo=, ../img-800w.jpg 2x">',
+            id="srcset_no_descriptor_no_space_after_comma",
+        ),
+        pytest.param(
+            '<img srcset="data://image/png;base64,iVBORw0KGgo= 1x, '
+            'https://istmat.org/img-800w.jpg 2x">',
+            '<img srcset="data:image/png;base64,iVBORw0KGgo= 1x, ../img-800w.jpg 2x">',
+            id="srcset_data_double_slash",
+        ),
+        pytest.param(
+            '<img srcset=" , ">',
+            '<img srcset=" , ">',
+            id="srcset_only_commas_and_spaces",
+        ),
+        pytest.param(
+            '<img srcset="image/png;base64,iVBORw0KGgo= 1x,">',
+            '<img srcset="data:image/png;base64,iVBORw0KGgo= 1x">',
+            id="srcset_trailing_comma",
+        ),
+        pytest.param(
+            '<img srcset="data:image/svg+xml,a,b">',
+            '<img srcset="data:image/svg+xml,a,b">',
+            id="srcset_non_base64_data_with_commas",
+        ),
+        pytest.param(
+            '<img srcset="data:image/svg+xml,a,b 1x, '
+            'https://istmat.org/img-800w.jpg 2x">',
+            '<img srcset="data:image/svg+xml,a,b 1x, ../img-800w.jpg 2x">',
+            id="srcset_non_base64_data_with_commas_and_descriptor",
+        ),
+        pytest.param(
+            '<img srcset="data:image/svg+xml,a,b, https://istmat.org/img-800w.jpg 2x">',
+            '<img srcset="data:image/svg+xml,a,b, ../img-800w.jpg 2x">',
+            id="srcset_non_base64_data_with_commas_no_descriptor",
+        ),
+        pytest.param(
+            "<style>body { background: url(image/png;base64,iVBORw0KGgo=); }</style>",
+            "<style>body { background: "
+            "url(data:image/png;base64,iVBORw0KGgo=); }</style>",
+            id="inline_style_tag_css_url",
+        ),
+        pytest.param(
+            '<div style="background: url(image/png;base64,iVBORw0KGgo=)"></div>',
+            '<div style="background: url(data:image/png;base64,iVBORw0KGgo=);"></div>',
+            id="inline_style_attr_css_url",
+        ),
+    ],
+)
+def test_html_recover_missing_data_prefix(input_str: str, expected_str: str):
+    assert (
+        HtmlRewriter(
+            ArticleUrlRewriter(article_url=HttpUrl("https://istmat.org/node/42")),
+            None,
+            None,
+            None,
+        )
+        .rewrite(input_str)
+        .content
+        == expected_str
+    )
+
+
+@pytest.mark.parametrize(
+    "input_str, expected_str",
+    [
+        pytest.param(
+            '<script type="module" '
+            'src="application/javascript;base64,Y29uc29sZS5sb2coMSk="></script>',
+            '<script type="module" '
+            'src="data:application/javascript;base64,Y29uc29sZS5sb2coMSk="></script>',
+            id="script_module_unprefixed",
+        ),
+        pytest.param(
+            '<script type="module" '
+            'src="data://application/javascript;base64,Y29uc29sZS5sb2coMSk="></script>',
+            '<script type="module" '
+            'src="data:application/javascript;base64,Y29uc29sZS5sb2coMSk="></script>',
+            id="script_module_data_double_slash",
+        ),
+        pytest.param(
+            '<link rel="modulepreload" '
+            'href="application/javascript;base64,Y29uc29sZS5sb2coMSk=">',
+            '<link rel="modulepreload" '
+            'href="data:application/javascript;base64,Y29uc29sZS5sb2coMSk=">',
+            id="modulepreload_unprefixed",
+        ),
+        pytest.param(
+            '<script type="module" '
+            'src="data:application/javascript;base64,QQQQ"></script>',
+            '<script type="module" '
+            'src="data:application/javascript;base64,QQQQ"></script>',
+            id="script_module_valid_data",
+        ),
+    ],
+)
+def test_js_module_inline_data_does_not_notify(input_str: str, expected_str: str):
+    js_modules: list[ZimPath] = []
+
+    def custom_notify(zim_path: ZimPath):
+        js_modules.append(zim_path)
+
+    rewritten = (
+        HtmlRewriter(
+            url_rewriter=ArticleUrlRewriter(
+                article_url=HttpUrl("https://istmat.org/node/42")
+            ),
+            pre_head_insert=None,
+            post_head_insert=None,
+            notify_js_module=custom_notify,
+        )
+        .rewrite(input_str)
+        .content
+    )
+
+    assert rewritten == expected_str
+    assert js_modules == []

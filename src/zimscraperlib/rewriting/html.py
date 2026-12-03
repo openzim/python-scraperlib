@@ -35,6 +35,7 @@ AttrsList = list[AttrNameAndValue]
 HTTP_EQUIV_REDIRECT_RE = re.compile(
     r"^\s*(?P<interval>.*?)\s*;\s*url\s*=\s*(?P<url>.*?)\s*$"
 )
+_SRCSET_BASE64_MARKER_RE = re.compile(r";base64,", re.IGNORECASE)
 
 
 class RewritenHtml(NamedTuple):
@@ -86,9 +87,10 @@ def get_original_attr_values(
     (openzim/warc2zim#413).
 
     Nothing is recorded for an attribute that had no value, that rewriting left
-    alone, or that already carries its original. That last is HTML rewritten
-    twice: the attribute already present is the true original, and a second
-    would both duplicate it and win, since a browser takes the first.
+    alone, that already carries its original, or whose rewritten value starts
+    with ``data:`` (a recovered ``data:`` URI would otherwise duplicate a large
+    inline payload and cause wombat's ``getAttribute`` override to return the
+    broken original).
     """
     recorded: list[AttrNameAndValue] = []
     for attr_name in WB_ORIG_ATTRIBUTES:
@@ -99,7 +101,7 @@ def get_original_attr_values(
         if not original:
             continue
         rewritten = get_attr_value_from(rewritten_attrs, attr_name)
-        if rewritten is None or rewritten == original:
+        if rewritten is None or rewritten == original or rewritten.startswith("data:"):
             continue
         recorded.append((orig_name, original))
     return recorded
@@ -659,20 +661,55 @@ def rewrite_href_src_attributes(  # noqa: PLR0917
     if (
         attr_name not in ("href", "src", "poster")
         or not attr_value
-        or attr_value.startswith("data:")
+        or (attr_value[:5].lower() == "data:" and attr_value[:7].lower() != "data://")
     ):
         return
+    result = url_rewriter(attr_value, base_href=base_href, rewrite_all_url=tag != "a")
     if (
         notify_js_module
+        and result.zim_path is not None
         and get_html_rewrite_context(tag=tag, attrs=attrs) == "js-module"
     ):
-        notify_js_module(url_rewriter.get_item_path(attr_value, base_href=base_href))
-    return (
-        attr_name,
-        url_rewriter(
-            attr_value, base_href=base_href, rewrite_all_url=tag != "a"
-        ).rewriten_url,
-    )
+        notify_js_module(result.zim_path)
+    return (attr_name, result.rewriten_url)
+
+
+def _split_srcset_entries(srcset: str) -> list[str]:
+    """Split a srcset attribute into individual image candidate strings.
+
+    Unlike ``str.split(",")``, commas inside a ``data:`` URI or introducing the
+    payload of an unprefixed ``<mediatype>;base64,<payload>`` URI are not treated
+    as candidate separators.
+    """
+    entries: list[str] = []
+    pos = 0
+    length = len(srcset)
+    while pos < length:
+        while pos < length and srcset[pos] in " \t\n\r\f,":
+            pos += 1
+        if pos >= length:
+            break
+        start = pos
+        ws = pos
+        while ws < length and srcset[ws] not in " \t\n\r\f":
+            ws += 1
+        url_chunk = srcset[start:ws]
+        if marker := _SRCSET_BASE64_MARKER_RE.search(url_chunk):
+            search_from = start + marker.end()
+        elif url_chunk[:5].lower() == "data:":
+            search_from = ws
+            while search_from > start and srcset[search_from - 1] == ",":
+                search_from -= 1
+        else:
+            search_from = start
+
+        sep = srcset.find(",", search_from)
+        if sep == -1:
+            entries.append(srcset[start:].strip())
+            break
+        entries.append(srcset[start:sep].strip())
+        pos = sep + 1
+    return entries
 
 
 @rules.rewrite_attribute()
@@ -685,10 +722,12 @@ def rewrite_srcset_attribute(
     """Rewrite srcset attributes"""
     if attr_name != "srcset" or not attr_value:
         return
-    value_list = attr_value.split(",")
+    value_list = _split_srcset_entries(attr_value)
+    if not value_list:
+        return
     new_value_list: list[str] = []
     for value in value_list:
-        url, *other = value.strip().split(" ", maxsplit=1)
+        url, *other = value.split(maxsplit=1)
         new_url = url_rewriter(url, base_href=base_href).rewriten_url
         new_value = " ".join([new_url, *other])
         new_value_list.append(new_value)

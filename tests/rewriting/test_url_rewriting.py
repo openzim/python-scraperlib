@@ -1608,3 +1608,279 @@ def _resolve_relative_reference(base_url: str, reference: str) -> str:
     base = urlsplit(base_url)
     merged_path = base.path.rpartition("/")[0] + "/" + reference.partition("#")[0]
     return f"{REPLAY_MARKER}{base.netloc}{_remove_dot_segments(merged_path)}"
+
+
+class TestMissingDataPrefixRecovery:
+    @pytest.mark.parametrize(
+        "item_url, expected_data_url",
+        [
+            pytest.param(
+                "image/jpeg;base64,/9j/4AAQSkZJRg==",
+                "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                id="relative_image_jpeg",
+            ),
+            pytest.param(
+                "/image/png;base64,iVBORw0KGgo=",
+                "data:image/png;base64,iVBORw0KGgo=",
+                id="root_relative_image_png",
+            ),
+            pytest.param(
+                "./image/png;base64,iVBORw0KGgo=",
+                "data:image/png;base64,iVBORw0KGgo=",
+                id="dot_relative_image_png",
+            ),
+            pytest.param(
+                "../image/png;base64,iVBORw0KGgo=",
+                "data:image/png;base64,iVBORw0KGgo=",
+                id="parent_relative_image_png",
+            ),
+            pytest.param(
+                "https://istmat.org/node/image/jpeg;base64,/9j/4AAQSkZJRg==",
+                "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                id="http_resolved_https",
+            ),
+            pytest.param(
+                "http://istmat.org/image/png;base64,iVBORw0KGgo=",
+                "data:image/png;base64,iVBORw0KGgo=",
+                id="http_resolved_http",
+            ),
+            pytest.param(
+                "//istmat.org/node/image/jpeg;base64,/9j/4AAQSkZJRg==",
+                "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                id="protocol_relative_resolved",
+            ),
+            pytest.param(
+                "//image/jpeg;base64,/9j/4AAQSkZJRg==",
+                "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                id="protocol_relative_media_type",
+            ),
+            pytest.param(
+                "data://image/jpeg;base64,/9j/4AAQSkZJRg==",
+                "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                id="malformed_data_double_slash",
+            ),
+            pytest.param(
+                "data:///image/png;base64,iVBORw0KGgo=",
+                "data:image/png;base64,iVBORw0KGgo=",
+                id="malformed_data_triple_slash",
+            ),
+            pytest.param(
+                "DATA://image/jpeg;base64,/9j/4AAQSkZJRg==",
+                "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                id="malformed_data_uppercase_scheme",
+            ),
+            pytest.param(
+                "image/svg+xml;base64,PHN2Zy8+",
+                "data:image/svg+xml;base64,PHN2Zy8+",
+                id="svg_plus_xml_mediatype",
+            ),
+            pytest.param(
+                "text/plain;charset=utf-8;base64,SGVsbG8=",
+                "data:text/plain;charset=utf-8;base64,SGVsbG8=",
+                id="mediatype_with_charset_param",
+            ),
+            pytest.param(
+                "application/vnd.ms-fontobject;base64,AAAA",
+                "data:application/vnd.ms-fontobject;base64,AAAA",
+                id="vendor_mediatype",
+            ),
+            pytest.param(
+                "  image/jpeg;base64,/9j/4AAQ\n SkZJ\r\n\tRg==  ",
+                "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                id="whitespace_in_base64_payload",
+            ),
+            pytest.param(
+                "image/png;BASE64,iVBORw0KGgo=",
+                "data:image/png;base64,iVBORw0KGgo=",
+                id="uppercase_base64_marker",
+            ),
+            pytest.param(
+                "https://istmat.org/node/image/jpeg;base64," + "A" * 200_000 + "==",
+                "data:image/jpeg;base64," + "A" * 200_000 + "==",
+                id="large_200kb_payload",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize("rewrite_all_url", [True, False])
+    def test_recover_missing_data_prefix(
+        self,
+        item_url: str,
+        expected_data_url: str,
+        *,
+        rewrite_all_url: bool,
+    ):
+        rewriter = ArticleUrlRewriter(
+            article_url=HttpUrl("https://istmat.org/node/42"),
+        )
+        assert rewriter(
+            item_url, base_href=None, rewrite_all_url=rewrite_all_url
+        ) == RewriteResult(
+            absolute_url=expected_data_url,
+            rewriten_url=expected_data_url,
+            zim_path=None,
+        )
+
+    @pytest.mark.parametrize(
+        "item_url, expected_absolute_url, expected_rewriten_url, expected_zim_path",
+        [
+            pytest.param(
+                "https://example.com/foo/bar;base64,SGVsbG8=",
+                "https://example.com/foo/bar;base64,SGVsbG8=",
+                "../../example.com/foo/bar%3Bbase64,SGVsbG8=",
+                "example.com/foo/bar;base64,SGVsbG8=",
+                id="invalid_media_type",
+            ),
+            pytest.param(
+                "https://example.com/image/jpeg;base64,",
+                "https://example.com/image/jpeg;base64,",
+                "../../example.com/image/jpeg%3Bbase64,",
+                "example.com/image/jpeg;base64,",
+                id="empty_payload",
+            ),
+            pytest.param(
+                "https://example.com/image/jpeg;base64,   ",
+                "https://example.com/image/jpeg;base64,",
+                "../../example.com/image/jpeg%3Bbase64,",
+                "example.com/image/jpeg;base64,",
+                id="whitespace_only_payload",
+            ),
+            pytest.param(
+                "https://example.com/image/jpeg;base64,index.html",
+                "https://example.com/image/jpeg;base64,index.html",
+                "../../example.com/image/jpeg%3Bbase64,index.html",
+                "example.com/image/jpeg;base64,index.html",
+                id="invalid_base64_dot",
+            ),
+            pytest.param(
+                "https://example.com/image/jpeg;base64,abc===",
+                "https://example.com/image/jpeg;base64,abc===",
+                "../../example.com/image/jpeg%3Bbase64,abc===",
+                "example.com/image/jpeg;base64,abc===",
+                id="too_many_padding_equals",
+            ),
+            pytest.param(
+                "https://example.com/image/jpeg;base64,==",
+                "https://example.com/image/jpeg;base64,==",
+                "../../example.com/image/jpeg%3Bbase64,==",
+                "example.com/image/jpeg;base64,==",
+                id="only_padding_equals",
+            ),
+            pytest.param(
+                "https://example.com/image/jpeg;base64,SGVsbG8=?w=100",
+                "https://example.com/image/jpeg;base64,SGVsbG8=?w=100",
+                "../../example.com/image/jpeg%3Bbase64,SGVsbG8=%3Fw=100",
+                "example.com/image/jpeg;base64,SGVsbG8=?w=100",
+                id="query_after_payload",
+            ),
+            pytest.param(
+                "https://example.com/search?q=image/jpeg;base64,SGVsbG8=",
+                "https://example.com/search?q=image/jpeg;base64,SGVsbG8=",
+                "../../example.com/search%3Fq=image/jpeg%3Bbase64,SGVsbG8=",
+                "example.com/search?q=image/jpeg;base64,SGVsbG8=",
+                id="marker_inside_query",
+            ),
+            pytest.param(
+                "https://example.com/page#image/jpeg;base64,SGVsbG8=",
+                "https://example.com/page#image/jpeg;base64,SGVsbG8=",
+                "../../example.com/page#image/jpeg;base64,SGVsbG8=",
+                "example.com/page",
+                id="marker_inside_fragment",
+            ),
+            pytest.param(
+                "https://example.com/image/jpeg?;base64,SGVsbG8=",
+                "https://example.com/image/jpeg?;base64,SGVsbG8=",
+                "../../example.com/image/jpeg%3F%3Bbase64,SGVsbG8=",
+                "example.com/image/jpeg?;base64,SGVsbG8=",
+                id="question_mark_before_marker",
+            ),
+            pytest.param(
+                "https://example.com/image/;base64,SGVsbG8=",
+                "https://example.com/image/;base64,SGVsbG8=",
+                "../../example.com/image/%3Bbase64,SGVsbG8=",
+                "example.com/image/;base64,SGVsbG8=",
+                id="missing_subtype",
+            ),
+            pytest.param(
+                "/image;base64,SGVsbG8=",
+                "https://istmat.org/image;base64,SGVsbG8=",
+                "../image%3Bbase64,SGVsbG8=",
+                "istmat.org/image;base64,SGVsbG8=",
+                id="no_subtype_segment",
+            ),
+            pytest.param(
+                "https://example.com/image/jpeg/;base64,SGVsbG8=",
+                "https://example.com/image/jpeg/;base64,SGVsbG8=",
+                "../../example.com/image/jpeg/%3Bbase64,SGVsbG8=",
+                "example.com/image/jpeg/;base64,SGVsbG8=",
+                id="trailing_slash_before_marker",
+            ),
+            pytest.param(
+                "https://example.com/image/jpeg%20;base64,SGVsbG8=",
+                "https://example.com/image/jpeg%20;base64,SGVsbG8=",
+                "../../example.com/image/jpeg%20%3Bbase64,SGVsbG8=",
+                "example.com/image/jpeg ;base64,SGVsbG8=",
+                id="invalid_mime_subtype",
+            ),
+            pytest.param(
+                "https://example.com/text/plain;;base64,SGVsbG8=",
+                "https://example.com/text/plain;;base64,SGVsbG8=",
+                "../../example.com/text/plain%3B%3Bbase64,SGVsbG8=",
+                "example.com/text/plain;;base64,SGVsbG8=",
+                id="empty_mime_param",
+            ),
+            pytest.param(
+                "https://example.com/image/jpeg;base64," + "A" * 200_000 + "!",
+                "https://example.com/image/jpeg;base64," + "A" * 200_000 + "!",
+                "../../example.com/image/jpeg%3Bbase64," + "A" * 200_000 + "%21",
+                "example.com/image/jpeg;base64," + "A" * 200_000 + "!",
+                id="large_200kb_invalid_payload",
+            ),
+            pytest.param(
+                "mailto:image/jpeg;base64,SGVsbG8=",
+                "mailto:image/jpeg;base64,SGVsbG8=",
+                "mailto:image/jpeg;base64,SGVsbG8=",
+                None,
+                id="non_http_mailto_scheme",
+            ),
+            pytest.param(
+                "blob:https://example.com/image/jpeg;base64,SGVsbG8=",
+                "blob:https://example.com/image/jpeg;base64,SGVsbG8=",
+                "blob:https://example.com/image/jpeg;base64,SGVsbG8=",
+                None,
+                id="non_http_blob_scheme",
+            ),
+            pytest.param(
+                "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+                None,
+                id="already_valid_data_url",
+            ),
+            pytest.param(
+                "https://example.com/image/jpeg;base64",
+                "https://example.com/image/jpeg;base64",
+                "../../example.com/image/jpeg%3Bbase64",
+                "example.com/image/jpeg;base64",
+                id="no_comma_after_base64",
+            ),
+        ],
+    )
+    def test_negative_cases_not_rewritten_as_data(
+        self,
+        item_url: str,
+        expected_absolute_url: str,
+        expected_rewriten_url: str,
+        expected_zim_path: str | None,
+    ):
+        rewriter = ArticleUrlRewriter(
+            article_url=HttpUrl("https://istmat.org/node/42"),
+        )
+        assert rewriter(item_url, base_href=None) == RewriteResult(
+            absolute_url=expected_absolute_url,
+            rewriten_url=expected_rewriten_url,
+            zim_path=(
+                ZimPath(REPLAY_MARKER + expected_zim_path)
+                if expected_zim_path
+                else None
+            ),
+        )
