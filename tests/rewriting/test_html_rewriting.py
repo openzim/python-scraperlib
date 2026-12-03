@@ -511,6 +511,68 @@ def test_head_insert():
     ).replace("</head>", "POST_HEAD_INSERT</head>")
 
 
+def test_head_insert_nested_document():
+    """Head inserts must only be applied to the first <head> of the document.
+
+    Pages that embed a second, nested HTML document in their body (e.g. a CMS
+    storing a full page as data) must not get a duplicate insert, otherwise the
+    inline script runs twice and throws a SyntaxError.
+    """
+    content = (
+        "<html><head><title>t</title></head><body>"
+        "<div><html><head></head><body>inner</body></html></div>"
+        "</body></html>"
+    )
+
+    url_rewriter = ArticleUrlRewriter(article_url=HttpUrl("http://kiwix.org/"))
+    result = (
+        HtmlRewriter(url_rewriter, "PRE_HEAD_INSERT", "POST_HEAD_INSERT", None)
+        .rewrite(content)
+        .content
+    )
+
+    assert result == (
+        "<html><head>PRE_HEAD_INSERT<title>t</title>POST_HEAD_INSERT</head><body>"
+        "<div><html><head></head><body>inner</body></html></div>"
+        "</body></html>"
+    )
+    assert result.count("PRE_HEAD_INSERT") == 1
+    assert result.count("POST_HEAD_INSERT") == 1
+
+
+@pytest.mark.parametrize(
+    "content,expected",
+    [
+        (
+            "<html><head><head></head></head><body>x</body></html>",
+            (
+                "<html><head>PRE_HEAD_INSERT<head>POST_HEAD_INSERT</head></head>"
+                "<body>x</body></html>"
+            ),
+        ),
+        (
+            "<html><head></head><head></head><body>x</body></html>",
+            (
+                "<html><head>PRE_HEAD_INSERTPOST_HEAD_INSERT</head><head></head>"
+                "<body>x</body></html>"
+            ),
+        ),
+        ("<html><body></head>x</body></html>", "<html><body></head>x</body></html>"),
+    ],
+)
+def test_head_insert_malformed_head_tags(content: str, expected: str):
+    url_rewriter = ArticleUrlRewriter(article_url=HttpUrl("http://kiwix.org/"))
+    result = (
+        HtmlRewriter(url_rewriter, "PRE_HEAD_INSERT", "POST_HEAD_INSERT", None)
+        .rewrite(content)
+        .content
+    )
+
+    assert result == expected
+    assert result.count("PRE_HEAD_INSERT") <= 1
+    assert result.count("POST_HEAD_INSERT") <= 1
+
+
 @pytest.mark.parametrize(
     "js_src,expected_js_module_path",
     [
