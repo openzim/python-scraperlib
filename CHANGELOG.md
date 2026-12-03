@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `handle_user_provided_file` now takes the suffix of the temporary file it generates from the resolved local path rather than from the path as given, so the two differ when the source is a symlink (#414)
+
 ### Fixed
 
-- `handle_user_provided_file` no longer leaves an empty temporary file behind when a local path is used with `nocopy=True` or does not exist (#414)
+- `handle_user_provided_file` no longer leaves an empty temporary file behind when a local path is used with `nocopy=True` or does not exist, nor an empty or partial one when the download or copy fails (#414)
 
 ## [5.6.0] - 2026-11-20
 

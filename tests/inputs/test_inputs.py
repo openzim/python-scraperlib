@@ -103,6 +103,52 @@ def test_local_indir_no_leftover_temp_file(
     assert list(in_dir.iterdir()) == []
 
 
+@pytest.mark.parametrize("remote", [False, True])
+def test_indir_no_leftover_temp_file_on_failure(
+    tmp_path: pathlib.Path,
+    png_image: pathlib.Path,
+    valid_http_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    remote: bool,
+):
+    in_dir = tmp_path / "in_dir"
+    in_dir.mkdir()
+
+    if remote:
+
+        def failing_stream_file(**_kwargs: Any):
+            raise OSError("download failed")
+
+        monkeypatch.setattr(zimscraperlib.download, "stream_file", failing_stream_file)
+        with pytest.raises(OSError):
+            handle_user_provided_file(source=valid_http_url, in_dir=in_dir)
+    else:
+
+        def failing_copy(*_args: Any, **_kwargs: Any):
+            raise PermissionError("copy failed")
+
+        monkeypatch.setattr("zimscraperlib.inputs.shutil.copy", failing_copy)
+        with pytest.raises(PermissionError):
+            handle_user_provided_file(source=str(png_image), in_dir=in_dir)
+    assert list(in_dir.iterdir()) == []
+
+
+def test_caller_dest_kept_on_failure(
+    tmp_path: pathlib.Path, valid_http_url: str, monkeypatch: pytest.MonkeyPatch
+):
+    dest = tmp_path / "dest.png"
+    dest.write_bytes(b"existing")
+
+    def failing_stream_file(**_kwargs: Any):
+        raise OSError("download failed")
+
+    monkeypatch.setattr(zimscraperlib.download, "stream_file", failing_stream_file)
+    with pytest.raises(OSError):
+        handle_user_provided_file(source=valid_http_url, dest=dest)
+    assert dest.read_bytes() == b"existing"
+
+
 def test_remote_default_user_agent(
     valid_http_url: str, monkeypatch: pytest.MonkeyPatch
 ):
