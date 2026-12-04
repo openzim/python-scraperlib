@@ -232,6 +232,21 @@ def test_blank_metadata():
         metadata.Metadata(name="Blank", value=b"")
 
 
+def test_blank_metadata_from_bytesio():
+    with pytest.raises(ValueError, match=r"Missing value \(empty not allowed\)"):
+        metadata.Metadata(name="Blank", value=io.BytesIO(b""))
+
+
+def test_blank_metadata_from_file(tmp_path: pathlib.Path):
+    fpath = tmp_path / "empty"
+    fpath.write_bytes(b"")
+    with (
+        open(fpath, "rb") as fh,
+        pytest.raises(ValueError, match=r"Missing value \(empty not allowed\)"),
+    ):
+        metadata.Metadata(name="Blank", value=fh)
+
+
 class MetadataInitConfig(NamedTuple):
     a_type: type
     nb_args: int
