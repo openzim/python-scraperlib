@@ -392,6 +392,47 @@ def test_extract_title():
     )
 
 
+def _rewriter() -> HtmlRewriter:
+    return HtmlRewriter(
+        ArticleUrlRewriter(article_url=HttpUrl("https://www.example.com/page.html")),
+        None,
+        None,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        (
+            "<html><head><title>Tom &amp; Jerry</title></head></html>",
+            "Tom & Jerry",
+        ),
+        (
+            "<html><head><title>Rock &amp; Roll &#8211; My Blog</title></head></html>",
+            "Rock & Roll – My Blog",
+        ),
+        (
+            "<html><head><title>L&#039;Illustre Maurin</title></head></html>",
+            "L'Illustre Maurin",
+        ),
+        (
+            "<html><head><title>  Tom &amp; Jerry  </title></head></html>",
+            "Tom & Jerry",
+        ),
+        (
+            "<html><head><title></title></head><body><svg><title>Icon</title></svg></body></html>",
+            "",
+        ),
+    ],
+)
+def test_title_keeps_text_after_character_references(html: str, expected: str):
+    rewritten = _rewriter().rewrite(html)
+    assert rewritten.title == expected
+    if "&amp;" in html:
+        assert "&amp;" in rewritten.content
+
+
 def test_rewrite_attributes():
     rewriter = HtmlRewriter(
         ArticleUrlRewriter(
