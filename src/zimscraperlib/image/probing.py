@@ -3,12 +3,12 @@ import io
 import pathlib
 import re
 
-import colorthief  # pyright: ignore[reportMissingTypeStubs]
 import PIL.Image
 from PIL.Image import EXTENSION as PIL_FMT_EXTENSION
 from PIL.Image import init as init_pil
 
 from zimscraperlib.filesystem import get_content_mimetype, get_file_mimetype
+from zimscraperlib.image.colorthief import ColorThief
 
 init_pil()  # populate the PIL_FMT_EXTENSION dictionary
 
@@ -31,29 +31,21 @@ def get_colors(
         r2, g2, b2 = (int(x * 256) for x in colorsys.hls_to_rgb(h, 0.95, s))
         return r2, g2, b2
 
-    ct = colorthief.ColorThief(src)
+    ct = ColorThief(src)
 
     if use_palette:
         # extract two main colors from palette, solarizing second as background
-        palette = ct.get_palette(  # pyright: ignore[reportUnknownVariableType]
-            color_count=2, quality=1
-        )
+        palette = ct.get_palette(color_count=2, quality=1)
 
         # using the first two colors of the palette?
-        mr, mg, mb = palette[0]  # pyright: ignore[reportUnknownVariableType]
-        sr, sg, sb = solarize(*palette[1])  # pyright: ignore[reportUnknownArgumentType]
+        mr, mg, mb = palette[0]
+        sr, sg, sb = solarize(*palette[1])
     else:
         # extract main color from image and solarize it as background
-        mr, mg, mb = ct.get_color(  # pyright: ignore[reportUnknownVariableType]
-            quality=1
-        )
-        sr, sg, sb = solarize(mr, mg, mb)  # pyright: ignore[reportUnknownArgumentType]
+        mr, mg, mb = ct.get_color(quality=1)
+        sr, sg, sb = solarize(mr, mg, mb)
 
-    return rgb_to_hex(
-        mr,  # pyright: ignore[reportUnknownArgumentType]
-        mg,  # pyright: ignore[reportUnknownArgumentType]
-        mb,  # pyright: ignore[reportUnknownArgumentType]
-    ), rgb_to_hex(sr, sg, sb)
+    return rgb_to_hex(mr, mg, mb), rgb_to_hex(sr, sg, sb)
 
 
 def is_hex_color(text: str) -> bool:
