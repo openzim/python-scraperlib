@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The JS rewriter's prelude now defines `_____WB$wombat$check$this$function_____`, behind an `if (!self...)` guard like `__WB_pmw` ; `this` is rewritten into a call to it but only wombat defines it, and wombat does not run in a web worker, so a rewritten script loaded as a worker threw `_____WB$wombat$check$this$function_____ is not defined` on its first statement — which breaks in-ZIM search on every mkdocs-material site, since mkdocs-material searches in a worker (#432, openzim/warc2zim#231)
 - `HtmlRewriter` now inserts the head insert block only once, for the document's first `<head>`: pages embedding a nested HTML document or malformed markup with repeated `<head>` tags no longer run the inline script twice and throw a `SyntaxError` (#417)
 
 ## [5.6.0] - 2026-11-20
