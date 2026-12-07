@@ -201,12 +201,16 @@ class HtmlRewriter(HTMLParser):
         self.pre_head_insert = pre_head_insert
         self.post_head_insert = post_head_insert
         self.notify_js_module = notify_js_module
+        self.head_insert_started = False
+        self.head_insert_done = False
 
     def rewrite(self, content: str) -> RewritenHtml:
         """Rewrite HTML code passed"""
         if self.output is not None:
             raise Exception("ouput should not already be set")  # pragma: no cover
         self.output = io.StringIO()
+        self.head_insert_started = False
+        self.head_insert_done = False
 
         self.base_href = extract_base_href(content)
         self.css_rewriter = CssRewriter(self.url_rewriter, self.base_href)
@@ -270,14 +274,18 @@ class HtmlRewriter(HTMLParser):
             self.send(" />")
         else:
             self.send(">")
-        if tag == "head" and self.pre_head_insert:
-            self.send(self.pre_head_insert)
+        if tag == "head" and not self.head_insert_started:
+            self.head_insert_started = True
+            if self.pre_head_insert:
+                self.send(self.pre_head_insert)
 
     def handle_endtag(self, tag: str):
         """Overwrite handle_endtag from HTMLParser"""
         self.html_rewrite_context = None
-        if tag == "head" and self.post_head_insert:
-            self.send(self.post_head_insert)
+        if tag == "head" and self.head_insert_started and not self.head_insert_done:
+            self.head_insert_done = True
+            if self.post_head_insert:
+                self.send(self.post_head_insert)
         self.send(f"</{tag}>")
 
     def handle_startendtag(self, tag: str, attrs: AttrsList):
