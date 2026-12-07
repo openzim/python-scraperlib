@@ -344,12 +344,19 @@ class JsRewriter(RxRewriter):
         local_decls.
         """
         assign_func = "_____WB$wombat$assign$function_____"
+        check_this_func = "_____WB$wombat$check$this$function_____"
         buffer = (
             f"var {assign_func} = function(name) "
             "{return (self._wb_wombat && self._wb_wombat.local_init && "
             "self._wb_wombat.local_init(name)) || self[name]; };\n"
             "if (!self.__WB_pmw) { self.__WB_pmw = function(obj) "
-            "{ this.__WB_source = obj; return this; } }\n{\n"
+            "{ this.__WB_source = obj; return this; } }\n"
+            # `this` is rewritten to a call to this function (see `this_rw`), but
+            # only wombat defines it, and wombat does not run in a worker. Define
+            # an identity fallback so a rewritten script is valid in any scope;
+            # the guard leaves wombat's own wrapper in place when it is present.
+            f"if (!self.{check_this_func}) {{ self.{check_this_func} = "
+            "function(obj) { return obj; } }\n{\n"
         )
         for decl in local_decls:
             buffer += f"""let {decl} = {assign_func}("{decl}");\n"""
