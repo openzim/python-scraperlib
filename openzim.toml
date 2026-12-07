@@ -16,6 +16,19 @@ execute_after=[
     "cd ../../../../ && python rules/patch_wombat.py",
 ]
 
+[files.assets.actions."wombatWorkers.js"]
+action="get_file"
+source="https://cdn.jsdelivr.net/npm/@webrecorder/wombat@3.11.0/dist/wombatWorkers.js"
+target_file="wombatWorkers.js"
+# wombatWorkers.js rewrites URLs by prefix concatenation only, with no
+# equivalent of the `wb_info.rewrite_function` hook that wombat.js already
+# honours in the page context -- so a ZIM, whose paths are not built by
+# prefixing, cannot use it as shipped. Proposed upstream as
+# webrecorder/wombat#253; patch our vendored copy in the meantime.
+execute_after=[
+    "cd ../../../../ && python rules/patch_wombat.py",
+]
+
 # wombatSetup.js is supposed to be built locally from files in javascript folder.
 # Should someone install from Github repo directly, the configuration below ensures that
 # wombatSetup.js is downloaded from dev.kiwix.org, where we have the latest version from

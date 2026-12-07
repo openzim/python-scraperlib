@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Web worker support: the JS rewriter now prepends a bootstrap to every rewritten standalone script which, when that script turns out to be running as a classic worker, loads wombat's worker-scope counterpart (`wombatWorkers.js`, newly vendored) plus `wombatSetup.js` and hands it the same `getWombatInfo()` the page gets ; without it a worker got no URL rewriting at all, so its `fetch`/`importScripts`/`Request`/Cache calls looked for original URLs absent from the ZIM — which is why in-ZIM search is broken on every mkdocs-material site, mkdocs-material searching in a worker. The bootstrap is guarded on `typeof importScripts`, so one stored body works in both scopes: a ZIM freezes its rewriting at creation time and has no request context to pick a variant with, unlike a replay proxy that rewrites per request and can branch on `Sec-Fetch-Dest` (#433, openzim/warc2zim#231)
 - `scp_alias_hosts` fuzzy rule canonicalising the SCP wiki's alias hosts (`scpwiki.com`, `www.scpwiki.com`, `www.scp-wiki.net`) onto `scp-wiki.wikidot.com` ; all of them serve the same wiki with HTTP 200 rather than a redirect, so without it the same article lands at several ZIM paths and cross-host links resolve to nothing (#423, openzim/zim-requests#402)
 
 ### Fixed

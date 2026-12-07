@@ -218,6 +218,7 @@ class HtmlRewriter(HTMLParser):
             url_rewriter=self.url_rewriter,
             base_href=self.base_href,
             notify_js_module=self.notify_js_module,
+            inline=True,
         )
 
         self.feed(content)
