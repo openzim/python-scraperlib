@@ -44,6 +44,12 @@ wombat_js = (
     .resolve()
 )
 
+wombat_workers_js = (
+    Path(__file__)
+    .joinpath("../../src/zimscraperlib/rewriting/statics/wombatWorkers.js")
+    .resolve()
+)
+
 if not wombat_js.exists():
     logging.warning("Skipping wombat.js patching, file is missing")
     raise SystemExit(0)
@@ -408,6 +414,40 @@ CSS_STYLESHEET_PATCHED = (
 
 content = wombat_js.read_text(encoding="utf-8")
 
+# --- wombatWorkers.js: honour an info.rewrite_function hook ------------
+#
+# `Wombat.prototype.rewriteUrl` already defers to `wb_info.rewrite_function`
+# in the page context, which is the only way a ZIM path can be produced: our
+# paths come from normalisation plus fuzzy rules, not from prefixing an
+# original URL, so no value of `prefix`/`prefixMod` could ever yield one.
+# `WBWombat` (wombatWorkers.js), wombat's worker-scope counterpart, has no
+# such hook and rewrites by prefix concatenation only -- so without this a
+# ZIM cannot use it at all, and a web worker gets no URL rewriting for
+# fetch/importScripts/Request/the Cache API.
+#
+# Proposed upstream as webrecorder/wombat#253, mirroring the page-side name
+# and precedence; this patch goes away once that ships.
+WORKER_REWRITE_URL_ORIGINAL = (
+    "e.prototype.rewriteURL=function(e){"
+    "var t=this.ensureURL(e,this.info.originalURL);"
+    "return t?this.prefixMod?this.prefixMod+t:t:e}"
+)
+
+WORKER_REWRITE_URL_PATCHED = (
+    "e.prototype.rewriteURL=function(e){"
+    "if(this.info.rewrite_function)return this.info.rewrite_function(e);"
+    "var t=this.ensureURL(e,this.info.originalURL);"
+    "return t?this.prefixMod?this.prefixMod+t:t:e}"
+)
+
+worker_patches = [
+    (
+        "Worker-scope rewrite_function hook",
+        WORKER_REWRITE_URL_ORIGINAL,
+        WORKER_REWRITE_URL_PATCHED,
+    ),
+]
+
 patches = [
     ("fetch()/Request() POST-to-GET conversion", FETCH_ORIGINAL, FETCH_PATCHED),
     ("fetch()/Request() POST-to-GET conversion", REQUEST_ORIGINAL, REQUEST_PATCHED),
@@ -453,18 +493,34 @@ patches = [
     ),
 ]
 
-for name, original, patched in patches:
-    if patched in content:
-        logging.info("%s: already patched, skipping", name)
-    elif original in content:
-        content = content.replace(original, patched)
-        logging.info("%s: patched successfully", name)
-    else:
-        raise SystemExit(
-            f"{name}: wombat.js does not match the expected (patched or "
-            "unpatched) code -- the vendored wombat.js version likely "
-            "changed, this patch needs to be re-derived against the new "
-            "source"
-        )
 
-wombat_js.write_text(content, encoding="utf-8")
+def apply_patches(target: Path, text: str, to_apply: list[tuple[str, str, str]]) -> str:
+    """Apply each patch to `text`, idempotently, or fail loudly."""
+    for name, original, patched in to_apply:
+        if patched in text:
+            logging.info("%s: already patched, skipping", name)
+        elif original in text:
+            text = text.replace(original, patched)
+            logging.info("%s: patched successfully", name)
+        else:
+            raise SystemExit(
+                f"{name}: {target.name} does not match the expected (patched "
+                "or unpatched) code -- the vendored version likely changed, "
+                "this patch needs to be re-derived against the new source"
+            )
+    return text
+
+
+wombat_js.write_text(apply_patches(wombat_js, content, patches), encoding="utf-8")
+
+if wombat_workers_js.exists():
+    wombat_workers_js.write_text(
+        apply_patches(
+            wombat_workers_js,
+            wombat_workers_js.read_text(encoding="utf-8"),
+            worker_patches,
+        ),
+        encoding="utf-8",
+    )
+else:
+    logging.warning("Skipping wombatWorkers.js patching, file is missing")

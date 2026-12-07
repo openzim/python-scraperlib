@@ -198,6 +198,19 @@ class WrappedTestContent(ContentForTests):
             if name not in without
         )
         return (
+            # the worker bootstrap, prepended to every rewritten script;
+            # SimpleUrlRewriter.get_document_uri returns "" so the statics'
+            # URIs are empty here
+            'if (typeof importScripts === "function" '
+            '&& typeof document === "undefined"'
+            " && !self.__wb_worker_setup_done) {\n"
+            "self.__wb_worker_setup_done = true;\n"
+            'importScripts("", "");\n'
+            "if (self.wombatSetup && self.wombatSetup.initWombatWorker) "
+            '{ self.wombatSetup.initWombatWorker({"path": "-/www.example.com/", '
+            '"orig_host": "www.example.com", "orig_scheme": "http", '
+            '"orig_url": "http://www.example.com"}); }\n'
+            "}\n"
             "var _____WB$wombat$assign$function_____ = function(name) {return (self."
             "_wb_wombat && self._wb_wombat.local_init && self._wb_wombat.local_init"
             "(name)) || self[name]; };\n"
@@ -720,3 +733,45 @@ def test_mdn_permalink_patch_does_not_touch_closing_tag_or_css_selector():
     assert result.count("permalink") == 1
     assert "</mdn-play-runner permalink>" not in result
     assert "mdn-play-runner{display:none}" in result
+
+
+def test_worker_bootstrap_sets_wombat_up_in_worker_scope(
+    simple_js_rewriter: JsRewriter,
+):
+    """A standalone script carries the bootstrap that makes it work as a worker.
+
+    wombat.js is set up by a page's head insert, which a worker never runs, so
+    without this a rewritten worker gets no URL rewriting at all and its
+    fetch/importScripts/Request calls look for original URLs that are not in
+    the ZIM.
+    """
+    rewritten = simple_js_rewriter.rewrite("self.a = this;")
+    assert rewritten.startswith('if (typeof importScripts === "function"')
+    # guarded on worker scope, so it is a no-op in a page
+    assert '&& typeof document === "undefined"' in rewritten
+    # and idempotent, since a worker may importScripts another rewritten script
+    assert "!self.__wb_worker_setup_done" in rewritten
+    assert "self.wombatSetup.initWombatWorker(" in rewritten
+    # the worker's own original URL, which only the rewriter knows
+    assert '"orig_url": "http://www.example.com"' in rewritten
+
+
+def test_worker_bootstrap_absent_from_inline_js(
+    simple_url_rewriter_gen: Callable[[str], ArticleUrlRewriter],
+):
+    """Inline JS can never be a worker body, so it must not carry the bootstrap.
+
+    A worker is always loaded from a URL; prepending the bootstrap to every
+    `<script>` body and every `onxxx` attribute would be pure bloat.
+    """
+    rewriter = JsRewriter(
+        url_rewriter=simple_url_rewriter_gen("http://www.example.com"),
+        base_href=None,
+        notify_js_module=None,
+        inline=True,
+    )
+    rewritten = rewriter.rewrite("self.a = this;")
+    assert "importScripts" not in rewritten
+    assert "initWombatWorker" not in rewritten
+    # the rest of the prelude is still there
+    assert "_____WB$wombat$assign$function_____" in rewritten

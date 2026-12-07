@@ -17,6 +17,7 @@ Last backport of upstream changes is from wabac.js commit (release 2.28.0):
 Nov 17, 2026 - 6671b4ef39ce5500bfa0d8317cee1ac03129c5c3
 """
 
+import json
 import re
 from collections.abc import Callable, Iterable
 from typing import Any, Literal
@@ -327,14 +328,78 @@ class JsRewriter(RxRewriter):
         url_rewriter: ArticleUrlRewriter,
         base_href: str | None,
         notify_js_module: Callable[[ZimPath], None] | None,
+        *,
+        inline: bool = False,
     ):
+        """
+        Args:
+          inline: this JS is embedded in an HTML document (a `<script>` body or
+        an `onxxx` attribute) rather than being a standalone resource. A worker
+        is always loaded from a URL, so inline JS can never be a worker body and
+        does not need the worker bootstrap -- which would otherwise be prepended
+        to every inline script and every event handler attribute.
+        """
         super().__init__(None)
-        self.first_buff = self._init_local_declaration(GLOBAL_OVERRIDES)
-        self.last_buff = "\n\n}"
+        self.inline = inline
+        # url_rewriter first: _init_local_declaration needs it to resolve the
+        # paths of the statics its worker bootstrap imports.
         self.url_rewriter = url_rewriter
         self.notify_js_module = notify_js_module
         self.base_href = base_href
         self.host = urlsplit(url_rewriter.article_url.value).hostname or ""
+        self.first_buff = self._init_local_declaration(GLOBAL_OVERRIDES)
+        self.last_buff = "\n\n}"
+
+    def _init_worker_bootstrap(self) -> str:
+        """Set wombat up when, and only when, this script runs in a worker.
+
+        wombat.js is set up by a page's head insert, which a worker never
+        executes, so a rewritten script running as a worker would otherwise get
+        no URL rewriting at all: its fetch/importScripts/Request/Cache calls
+        would use original URLs and find nothing in the ZIM.
+
+        `importScripts` exists only in classic worker scope, so this whole
+        block is a cheap `typeof` check in a page. One body therefore works in
+        both scopes, which matters because a ZIM stores rewritten content and
+        has no request context at read time to pick a variant with -- unlike a
+        replay proxy, which rewrites per request and can branch on
+        `Sec-Fetch-Dest`.
+
+        Two known limitations, both deliberate:
+
+        * this rides along with the globals prelude, so a standalone script
+          referencing none of `GLOBAL_OVERRIDES` does not get it. Emitting it
+          unconditionally would add it to every JS asset in every ZIM, including
+          the many that need no rewriting at all, which is not worth covering a
+          worker that never mentions `self`.
+        * module workers cannot use `importScripts` at all; they would need the
+          shim imported through the module declaration path instead (see
+          `_get_module_decl`), which is not done yet.
+        """
+        article_url = self.url_rewriter.article_url.value
+        parts = urlsplit(article_url)
+        config = {
+            "path": self.url_rewriter.article_path.value,
+            "orig_host": parts.netloc,
+            "orig_scheme": parts.scheme,
+            "orig_url": article_url,
+        }
+        workers_js = self.url_rewriter.get_document_uri(
+            ZimPath("_zim_static/wombatWorkers.js"), ""
+        )
+        setup_js = self.url_rewriter.get_document_uri(
+            ZimPath("_zim_static/wombatSetup.js"), ""
+        )
+        return (
+            'if (typeof importScripts === "function"'
+            ' && typeof document === "undefined"'
+            " && !self.__wb_worker_setup_done) {\n"
+            "self.__wb_worker_setup_done = true;\n"
+            f"importScripts({json.dumps(workers_js)}, {json.dumps(setup_js)});\n"
+            "if (self.wombatSetup && self.wombatSetup.initWombatWorker) "
+            f"{{ self.wombatSetup.initWombatWorker({json.dumps(config)}); }}\n"
+            "}\n"
+        )
 
     def _init_local_declaration(self, local_decls: Iterable[str]) -> str:
         """
@@ -354,7 +419,9 @@ class JsRewriter(RxRewriter):
         for decl in local_decls:
             buffer += f"""let {decl} = {assign_func}("{decl}");\n"""
         buffer += "let arguments;\n"
-        return buffer + "\n"
+        if self.inline:
+            return buffer + "\n"
+        return self._init_worker_bootstrap() + buffer + "\n"
 
     def _get_module_decl(self, local_decls: Iterable[str]) -> str:
         """

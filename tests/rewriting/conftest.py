@@ -17,6 +17,8 @@ class SimpleUrlRewriter(ArticleUrlRewriter):
 
     def __init__(self, article_url: HttpUrl, suffix: str = ""):
         self.article_url = article_url
+        # the real ArticleUrlRewriter always sets this in __init__
+        self.article_path = ArticleUrlRewriter.normalize(article_url)
         self.suffix = suffix
 
     def __call__(

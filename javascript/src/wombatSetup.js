@@ -592,6 +592,55 @@ export function urlRewriteFunction(
   return finalUrl;
 }
 
+/**
+ * Set wombat up inside a web/shared worker.
+ *
+ * wombat.js itself never runs in a worker: it is loaded by the page's head
+ * insert. A worker instead loads wombatWorkers.js, webrecorder's minimal
+ * worker-scope counterpart, which overrides fetch/importScripts/Request/
+ * WebSocket/EventSource and the Cache API. Both are given the *same*
+ * `getWombatInfo()` result, so a URL is rewritten identically whichever scope
+ * asks -- in particular `rewrite_function`, which is the only way a ZIM path
+ * can be produced (there is no prefix that could yield one).
+ *
+ * `config` is templated into the rewritten script by the JS rewriter, which is
+ * the only place that knows the worker script's original URL; `current_url` and
+ * therefore `prefix` are computed here, since only the worker knows where it is
+ * actually being served from. This mirrors templates/head_insert.html.
+ *
+ * @param {Object} config
+ * @param {string} config.path - the worker script's own ZIM path
+ * @param {string} config.orig_host
+ * @param {string} config.orig_scheme
+ * @param {string} config.orig_url
+ * @return {?Object} the wombat info passed to WBWombat, or null when
+ * wombatWorkers.js is not present
+ */
+export function initWombatWorker(config) {
+  const current_url = self.location.href;
+
+  // Keep REPLAY_MARKER as part of the computed prefix rather than subtracting it
+  // away, exactly as head_insert.html does.
+  const path = config.path.startsWith(REPLAY_MARKER)
+    ? config.path.slice(REPLAY_MARKER.length)
+    : config.path;
+
+  const info = getWombatInfo(
+    current_url,
+    config.orig_host,
+    config.orig_scheme,
+    config.orig_url,
+    current_url.substring(0, current_url.length - path.length),
+  );
+
+  if (typeof self.WBWombat !== 'function') {
+    console.warn('wombatWorkers.js is missing, URLs will not be rewritten');
+    return null;
+  }
+  new self.WBWombat(info);
+  return info;
+}
+
 export function getWombatInfo(
   current_url, // The current (real) url we are on
   orig_host, // The host of the original url
