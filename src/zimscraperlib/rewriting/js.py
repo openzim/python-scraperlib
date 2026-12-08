@@ -20,7 +20,7 @@ Nov 17, 2026 - 6671b4ef39ce5500bfa0d8317cee1ac03129c5c3
 import json
 import re
 from collections.abc import Callable, Iterable
-from typing import Any, Literal
+from typing import Any
 from urllib.parse import urlsplit
 
 from zimscraperlib.rewriting.js_ast import parse_top_level
@@ -52,6 +52,12 @@ EXPORT_RX = re.compile(
     r""")\s+""",
     re.MULTILINE,
 )
+
+# A line which starts with `import` or `export`, and so may carry ESM syntax that
+# `IMPORT_RX` (anchored at the start of the text) and `EXPORT_RX` did not see. This
+# is only a cheap pre-filter: whether it really is ESM is decided by a parse.
+MODULE_SYNTAX_HINT_RX = re.compile(r"^\s*(?:import|export)\b", re.MULTILINE)
+
 IMPORT_EXPORT_MATCH_RX = re.compile(
     r"""(^|;)\s*?(?:im|ex)port(?:['"\s]*(?:[\w*${}\s,]+from\s*)?['"\s]?['"\s])(?:.*?)['"\s]""",
 )
@@ -90,36 +96,17 @@ GLOBALS_RX = re.compile(GLOBALS_CONCAT_STR)
 this_rw = "_____WB$wombat$check$this$function_____(this)"
 
 
-def remove_args_if_strict(
-    target: str, opts: dict[str, Any] | None, offset: int, full_string: str
-) -> str:
-    """
-    Replace 'arguments' with '[]' if the code is in strict mode.
-    In strict mode, the arguments keyword is not allowed.
-    """
-    opts = opts or {}
-
-    # Detect strict mode if not already set by checking for class declaration
-    if "isStrict" not in opts:
-        opts["isStrict"] = full_string[:offset].find("class ") >= 0  # pragma: no cover
-    if opts.get("isStrict"):
-        return target.replace("arguments", "[]")
-    return target
-
-
 def add_suffix(suffix: str) -> TransformationAction:
     """
     Create a rewrite_function which add a `suffix` to the match str.
     The suffix is added only if the match is not preceded by `.` or `$`.
-    Applies strict mode transformation to handle 'arguments' keyword.
     """
 
-    def f(m_object: re.Match[str], opts: dict[str, Any] | None) -> str:
+    def f(m_object: re.Match[str], _opts: dict[str, Any] | None) -> str:
         offset = m_object.start()
-        full_string = m_object.string
-        if offset > 0 and full_string[offset - 1] in ".$":
+        if offset > 0 and m_object.string[offset - 1] in ".$":
             return m_object[0]
-        return m_object[0] + remove_args_if_strict(suffix, opts, offset, full_string)
+        return m_object[0] + suffix
 
     return f
 
@@ -205,9 +192,11 @@ def create_js_rules() -> list[TransformationRule]:
     """
 
     # This will replace `location = `. This will "see" with wombat and set what have to
-    # be set.
+    # be set. The second argument is `[]` and never `arguments`: the prelude declares
+    # no `arguments` binding, since module code is always strict and false binding it
+    # is a SyntaxError there (see `_init_local_declaration`).
     check_loc = (
-        "((self.__WB_check_loc && self.__WB_check_loc(location, arguments)) || "
+        "((self.__WB_check_loc && self.__WB_check_loc(location, [])) || "
         "{}).maybeHref = "
     )
 
@@ -372,9 +361,14 @@ class JsRewriter(RxRewriter):
           unconditionally would add it to every JS asset in every ZIM, including
           the many that need no rewriting at all, which is not worth covering a
           worker that never mentions `self`.
-        * module workers cannot use `importScripts` at all; they would need the
-          shim imported through the module declaration path instead (see
-          `_get_module_decl`), which is not done yet.
+        * module workers cannot use `importScripts` at all, and this bootstrap is
+          the only place with the configuration to hand wombat, so they get no
+          URL rewriting: a static `import` of the shim (see `_get_module_decl`)
+          would be a syntax error in the classic scope this same body is stored
+          for, and a dynamic one resolves only after the worker's own top-level
+          code has already run. What they no longer do is fail to start: nothing
+          in the prelude below is strict-only, so a module worker body parses
+          (openzim/python-scraperlib#437).
         """
         article_url = self.url_rewriter.article_url.value
         parts = urlsplit(article_url)
@@ -407,6 +401,10 @@ class JsRewriter(RxRewriter):
 
         This will be added to script only if the script is using of the declaration in
         local_decls.
+
+        The prelude binds no `arguments`: a body is stored once and may be loaded
+        as a module worker, where it is always strict mode code and binding
+        `arguments` is a SyntaxError (openzim/python-scraperlib#437).
         """
         assign_func = "_____WB$wombat$assign$function_____"
         buffer = (
@@ -418,7 +416,6 @@ class JsRewriter(RxRewriter):
         )
         for decl in local_decls:
             buffer += f"""let {decl} = {assign_func}("{decl}");\n"""
-        buffer += "let arguments;\n"
         if self.inline:
             return buffer + "\n"
         return self._init_worker_bootstrap() + buffer + "\n"
@@ -436,20 +433,37 @@ class JsRewriter(RxRewriter):
             f"""import {{ {", ".join(local_decls)} }} from "{wb_module_decl_url}";\n"""
         )
 
-    def _detect_module_or_strict(self, text: str) -> Literal["strict", "module", "lax"]:
+    def _is_module(self, text: str) -> bool:
         """
-        Detect if the JavaScript code mode.
+        Detect if the JavaScript code is a module.
+
+        A module gets the module declaration import instead of the classic prelude,
+        and is never wrapped in the block that prelude opens, where its own `import`
+        statements would be a SyntaxError.
+
+        The two regexes are wabac.js's own and still decide first, so that the same
+        scripts as before are modules. Only when a line starts with `import` or
+        `export` and they did not match do we parse the top level, which is what a
+        module whose banner comment precedes its imports looks like -- and what
+        tells those apart from the same words inside a template literal or a
+        comment (openzim/python-scraperlib#437).
         """
         if "import" in text and IMPORT_RX.search(text):
-            return "module"
+            return True
 
+        # A `"use strict"` directive means a classic script, so stop here rather
+        # than take an `export` only a string or a template literal contains for ESM.
         if '"use strict";' in text:
-            return "strict"
+            return False
 
         if "export" in text and EXPORT_RX.search(text):
-            return "module"
+            return True
 
-        return "lax"
+        if MODULE_SYNTAX_HINT_RX.search(text) is None:
+            return False
+
+        parsed = parse_top_level(text)
+        return parsed is not None and parsed.has_module_syntax
 
     def rewrite(self, text: str | bytes, opts: dict[str, Any] | None = None) -> str:
         """
@@ -463,18 +477,7 @@ class JsRewriter(RxRewriter):
         opts = opts or {}
 
         if "isModule" not in opts:
-            match self._detect_module_or_strict(text):
-                case "module":
-                    opts["isModule"] = True
-                    opts["isStrict"] = True
-                case "strict":
-                    opts["isModule"] = False
-                    opts["isStrict"] = True
-                case _:
-                    pass
-
-        elif opts["isModule"]:
-            opts["isStrict"] = True
+            opts["isModule"] = self._is_module(text)
 
         rules = REWRITE_JS_RULES[:]
 

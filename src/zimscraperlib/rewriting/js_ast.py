@@ -9,12 +9,14 @@ those names back out; this module is the parsing half of that, kept behind one
 function so the choice of parser is one import to change.
 
 Only the top level matters. Nothing nested can leak a global, so this never
-walks into a function body, and it answers three questions:
+walks into a function body, and it answers four questions:
 
   * which `const`, `let`, `var`, `class` and `function` names the script
     declares at the top level, and of what kind
   * where each declaration starts, so a `let` keyword can be removed
   * whether the script calls `document.write()` at the top level
+  * whether it carries an `import` or `export` statement at the top level,
+    i.e. is a module rather than a script
 
 Why tree-sitter and not a pure-Python parser: the scripts this runs on are
 whatever the live web served. `esprima` (the obvious pure-Python choice) is
@@ -49,6 +51,7 @@ class Declaration:
 class TopLevel:
     declarations: list[Declaration]
     has_document_write: bool
+    has_module_syntax: bool
 
 
 def node_text(node: Node | None, source: bytes) -> str:
@@ -103,6 +106,7 @@ def parse_top_level(text: str) -> TopLevel | None:
         root = _PARSER.parse(source).root_node
         declarations: list[Declaration] = []
         has_document_write = False
+        has_module_syntax = False
         for node in root.named_children:
             if node.type == "lexical_declaration":
                 # `const` or `let` — `using` has its own node type.
@@ -123,10 +127,14 @@ def parse_top_level(text: str) -> TopLevel | None:
                 name = node_text(node.child_by_field_name("name"), source)
                 kind = "class" if node.type == "class_declaration" else "function"
                 declarations.append(Declaration(name, kind, node.start_byte))
+            elif node.type in ("import_statement", "export_statement"):
+                has_module_syntax = True
             elif not has_document_write and _is_document_write(node, source):
                 has_document_write = True
         return TopLevel(
-            declarations=declarations, has_document_write=has_document_write
+            declarations=declarations,
+            has_document_write=has_document_write,
+            has_module_syntax=has_module_syntax,
         )
     except Exception:
         return None

@@ -218,7 +218,6 @@ class WrappedTestContent(ContentForTests):
             " obj; return this; } }\n"
             "{\n"
             f"{decls}"
-            "let arguments;\n"
             "\n"
             f"{text}"
             "\n"
@@ -232,8 +231,8 @@ class WrappedTestContent(ContentForTests):
         WrappedTestContent(
             input_="location = http://example.com/",
             expected="location = ((self.__WB_check_loc && "
-            "self.__WB_check_loc(location, argument"
-            "s)) || {}).maybeHref = http://example.com/",
+            "self.__WB_check_loc(location, [])) || {}).maybeHref = "
+            "http://example.com/",
         ),
         WrappedTestContent(
             input_='location => "http://example.com/"',
@@ -242,7 +241,7 @@ class WrappedTestContent(ContentForTests):
         WrappedTestContent(
             input_=" location = http://example.com/2",
             expected=" location = ((self.__WB_check_loc && "
-            "self.__WB_check_loc(location, arguments)) || {}).maybeHref = "
+            "self.__WB_check_loc(location, [])) || {}).maybeHref = "
             "http://example.com/2",
         ),
         WrappedTestContent(input_="func(location = 0)", expected="func(location = 0)"),
@@ -754,6 +753,57 @@ def test_worker_bootstrap_sets_wombat_up_in_worker_scope(
     assert "self.wombatSetup.initWombatWorker(" in rewritten
     # the worker's own original URL, which only the rewriter knows
     assert '"orig_url": "http://www.example.com"' in rewritten
+
+
+def test_worker_body_is_valid_in_module_scope(simple_js_rewriter: JsRewriter):
+    """A stored body may be loaded as a module worker, where code is strict.
+
+    Module code is always strict mode code, where binding `arguments` is a
+    SyntaxError, so nothing the prelude adds may bind it: otherwise the worker
+    fails to parse before running a single line
+    (openzim/python-scraperlib#437).
+    """
+    rewritten = simple_js_rewriter.rewrite(
+        'fetch("https://example.com/workers/payload.txt")'
+        ".then((response) => response.text());\n"
+        "self.postMessage(1);"
+    )
+    # the script mentions `self`, so it does get the prelude and the bootstrap
+    assert "_____WB$wombat$assign$function_____" in rewritten
+    assert "let arguments" not in rewritten
+    assert "arguments" not in rewritten
+
+
+def test_module_worker_entry_point_detected_behind_a_banner_comment(
+    simple_url_rewriter_gen: Callable[[str], ArticleUrlRewriter],
+):
+    """A module worker entry point opens with its own comment, not with `import`.
+
+    `IMPORT_RX` is anchored at the start of the text, so such a module used to be
+    stored as a classic script and wrapped in a block, where its own `import`
+    statement is a SyntaxError and its specifier is left unrewritten; the top
+    level parse now decides (openzim/python-scraperlib#437).
+    """
+    js_modules: list[ZimPath] = []
+
+    def notify(zim_path: ZimPath) -> None:
+        js_modules.append(zim_path)
+
+    rewriter = JsRewriter(
+        url_rewriter=simple_url_rewriter_gen("http://www.example.com"),
+        base_href=None,
+        notify_js_module=notify,
+    )
+    rewritten = rewriter.rewrite(
+        '// banner\nimport { fetchPayload } from "./module-helper.js";\n'
+    )
+    assert rewritten.startswith(
+        "import { window, globalThis, self, document, location, top, parent, "
+        'frames, opener } from "";\n'
+    )
+    assert 'import { fetchPayload } from "./module-helper.js";' in rewritten
+    # the imported module is discovered, so the scraper rewrites and stores it
+    assert len(js_modules) == 1
 
 
 def test_worker_bootstrap_absent_from_inline_js(
