@@ -115,8 +115,10 @@ def test_js_rewrite_bytes_inline(simple_js_rewriter: JsRewriter):
 
 
 def test_js_rewrite_post_message(simple_js_rewriter: JsRewriter):
-    assert (
-        simple_js_rewriter.rewrite(b"a.postMessage(") == "a.__WB_pmw(self).postMessage("
+    # the script also gets the worker bootstrap, `postMessage` hinting at a worker
+    # body (see test_worker_bootstrap_without_any_watched_global)
+    assert simple_js_rewriter.rewrite(b"a.postMessage(").endswith(
+        "a.__WB_pmw(self).postMessage("
     )
 
 
@@ -604,7 +606,6 @@ def test_import_rewrite_force_not_module(simple_js_rewriter: JsRewriter):
         "x = obj.$eval(a)",
         "if (a.self.foo) { console.log('blah') }",
         "a.window.x = 5",
-        "  postMessage({'a': 'b'})",
         "simport(5);",
         "import(e) {",
         "a.import(5);",
@@ -775,3 +776,100 @@ def test_worker_bootstrap_absent_from_inline_js(
     assert "initWombatWorker" not in rewritten
     # the rest of the prelude is still there
     assert "_____WB$wombat$assign$function_____" in rewritten
+
+
+def test_worker_bootstrap_without_any_watched_global(
+    simple_js_rewriter: JsRewriter,
+):
+    """A worker body naming none of the watched globals is still set up.
+
+    A classic worker loading a stored script only has to call `fetch()` and
+    answer through `postMessage()`, so it never mentions `self`, `globalThis` or
+    `location`: tying the bootstrap to the globals prelude left it stored with no
+    rewriting at all (openzim/warc2zim#524 01e,
+    openzim/python-scraperlib#436).
+    """
+    text = (
+        'fetch("https://example.com/payload.txt")'
+        ".then((response) => response.text())"
+        ".then((text) => postMessage(text));"
+    )
+    rewritten = simple_js_rewriter.rewrite(text)
+    assert rewritten.startswith('if (typeof importScripts === "function"')
+    assert "_____WB$wombat$assign$function_____" not in rewritten
+    assert rewritten.endswith("}\n" + text)
+
+
+def test_worker_bootstrap_absent_from_inline_js_with_a_worker_hint(
+    simple_url_rewriter_gen: Callable[[str], ArticleUrlRewriter],
+):
+    """An inline script hinting at a worker is still not a worker body."""
+    rewriter = JsRewriter(
+        url_rewriter=simple_url_rewriter_gen("http://www.example.com"),
+        base_href=None,
+        notify_js_module=None,
+        inline=True,
+    )
+    text = 'fetch("/x").then(() => postMessage(1));'
+    rewritten = rewriter.rewrite(text)
+    assert "importScripts" not in rewritten
+    assert "initWombatWorker" not in rewritten
+    assert rewritten == text
+
+
+def test_worker_bootstrap_absent_from_a_module(simple_js_rewriter: JsRewriter):
+    """A module worker cannot importScripts, so the bootstrap is not emitted."""
+    rewritten = simple_js_rewriter.rewrite('import { a } from "./a.js";\nfetch(a);')
+    assert rewritten.startswith("import { ")
+    assert "importScripts" not in rewritten
+
+
+def test_worker_bootstrap_forced_by_is_worker_hint(
+    simple_url_rewriter_gen: Callable[[str], ArticleUrlRewriter],
+):
+    """An explicit worker hint bootstraps even with no globals and no heuristic."""
+    rewriter = JsRewriter(
+        url_rewriter=simple_url_rewriter_gen("http://www.example.com"),
+        base_href=None,
+        notify_js_module=None,
+        is_worker=True,
+    )
+    text = "console.log('worker without watched globals or hints');"
+    rewritten = rewriter.rewrite(text)
+    assert rewritten.startswith('if (typeof importScripts === "function"')
+    assert "initWombatWorker" in rewritten
+    assert rewritten.endswith("}\n" + text)
+    assert "_____WB$wombat$assign$function_____" not in rewritten
+
+
+def test_worker_bootstrap_suppressed_when_known_not_worker(
+    simple_url_rewriter_gen: Callable[[str], ArticleUrlRewriter],
+):
+    """A known non-worker script is left alone even if it matches heuristics."""
+    rewriter = JsRewriter(
+        url_rewriter=simple_url_rewriter_gen("http://www.example.com"),
+        base_href=None,
+        notify_js_module=None,
+        is_worker=False,
+    )
+    text = 'fetch("https://example.com/payload.txt").then((r) => postMessage(r));'
+    rewritten = rewriter.rewrite(text)
+    assert "importScripts" not in rewritten
+    assert "initWombatWorker" not in rewritten
+    assert rewritten == text
+
+
+def test_worker_bootstrap_suppressed_for_globals_script_known_not_worker(
+    simple_url_rewriter_gen: Callable[[str], ArticleUrlRewriter],
+):
+    """Known non-worker suppresses bootstrap even when globals wrapping applies."""
+    rewriter = JsRewriter(
+        url_rewriter=simple_url_rewriter_gen("http://www.example.com"),
+        base_href=None,
+        notify_js_module=None,
+        is_worker=False,
+    )
+    rewritten = rewriter.rewrite("location.href = '/x';")
+    assert "_____WB$wombat$assign$function_____" in rewritten
+    assert "importScripts" not in rewritten
+    assert "initWombatWorker" not in rewritten
