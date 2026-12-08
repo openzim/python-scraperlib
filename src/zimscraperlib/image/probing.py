@@ -16,14 +16,20 @@ known_extensions = {".svg": "SVG"}
 known_extensions.update(PIL_FMT_EXTENSION)
 
 
+def format_rgb(r: int, g: int, b: int) -> str:
+    """#RRGGBB for an RGB triple, with each channel clamped to 0-255.
+
+    ColorThief and the solarize step can return a channel of 256. Formatting
+    that with hex() emits three digits, which is not a CSS color.
+    """
+    channels = (max(0, min(255, int(channel))) for channel in (r, g, b))
+    return "#" + "".join(f"{channel:02X}" for channel in channels)
+
+
 def get_colors(
     src: pathlib.Path, *, use_palette: bool | None = True
 ) -> tuple[str, str]:
     """(main, secondary) HTML color codes from an image path"""
-
-    def rgb_to_hex(r: int, g: int, b: int) -> str:
-        """hexadecimal HTML-friendly color code for RGB tuple"""
-        return "#{}{}{}".format(*[str(hex(x)[2:]).zfill(2) for x in (r, g, b)]).upper()
 
     def solarize(r: int, g: int, b: int) -> tuple[int, int, int]:
         # calculate solarized color for main
@@ -49,11 +55,11 @@ def get_colors(
         )
         sr, sg, sb = solarize(mr, mg, mb)  # pyright: ignore[reportUnknownArgumentType]
 
-    return rgb_to_hex(
+    return format_rgb(
         mr,  # pyright: ignore[reportUnknownArgumentType]
         mg,  # pyright: ignore[reportUnknownArgumentType]
         mb,  # pyright: ignore[reportUnknownArgumentType]
-    ), rgb_to_hex(sr, sg, sb)
+    ), format_rgb(sr, sg, sb)
 
 
 def is_hex_color(text: str) -> bool:
