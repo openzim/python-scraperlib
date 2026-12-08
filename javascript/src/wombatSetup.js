@@ -593,6 +593,36 @@ export function urlRewriteFunction(
 }
 
 /**
+ * Compute the (absolute) prefix a document is served from, from the URL it was
+ * reached with and its own ZIM path.
+ *
+ * Nothing here is specific to a worker: this is the page's own computation,
+ * which cannot happen at ZIM creation time since it depends on the server. It
+ * is called from templates/head_insert.html for a page and from
+ * initWombatWorker() for a worker.
+ *
+ * Every ZIM path is prefixed with REPLAY_MARKER (see
+ * zimscraperlib.rewriting.url_rewriting.REPLAY_MARKER); stripping it from the
+ * document's own path before subtracting its length from current_url keeps the
+ * marker as part of the computed prefix instead of subtracting it away, so
+ * wombat.js's own replay-prefix detection ("wb_rel_prefix") can never again
+ * degenerate to '' or '/' (which corrupted any innerHTML/outerHTML read on the
+ * page, see openzim/zimit#589) when a ZIM is served with no extra "collection"
+ * path segment (e.g. a bare `kiwix.app/<path>`).
+ *
+ * @param {string} current_url - the (real) url the document is served from
+ * @param {string} path - the document's own ZIM path
+ * @return {string} the prefix to add to all our urls
+ */
+export function getReplayPrefix(current_url, path) {
+  const relative_path = path.startsWith(REPLAY_MARKER)
+    ? path.slice(REPLAY_MARKER.length)
+    : path;
+
+  return current_url.substring(0, current_url.length - relative_path.length);
+}
+
+/**
  * Set wombat up inside a web/shared worker.
  *
  * wombat.js itself never runs in a worker: it is loaded by the page's head
@@ -604,12 +634,25 @@ export function urlRewriteFunction(
  * can be produced (there is no prefix that could yield one).
  *
  * `config` is templated into the rewritten script by the JS rewriter, which is
- * the only place that knows the worker script's original URL; `current_url` and
- * therefore `prefix` are computed here, since only the worker knows where it is
- * actually being served from. This mirrors templates/head_insert.html.
+ * the only place that knows the worker script's original URL. It comes in two
+ * shapes, depending on who sets the worker up:
+ *
+ * * a worker loaded from a stored script passes its own ZIM `path`, and
+ *   `current_url` and therefore `prefix` are computed here with
+ *   getReplayPrefix(), the same way templates/head_insert.html does for the
+ *   page, since only the worker knows where it is actually being served from.
+ * * a blob worker is handed `prefix` and `current_url` by the page instead
+ *   (see `rewriteWorker` in wombat.js, patched in rules/patch_wombat.py): its
+ *   own location is an opaque `blob:` URL, which says nothing about where the
+ *   ZIM is served from, and it has no ZIM path of its own to subtract either.
  *
  * @param {Object} config
- * @param {string} config.path - the worker script's own ZIM path
+ * @param {string} [config.path] - the worker script's own ZIM path, when it
+ * has one; used to derive `prefix` from the URL the worker is served from
+ * @param {string} [config.prefix] - the (absolute) prefix to add to all our
+ * urls, when the caller already knows it
+ * @param {string} [config.current_url] - the (real) url we are on, defaulting
+ * to this worker's own location
  * @param {string} config.orig_host
  * @param {string} config.orig_scheme
  * @param {string} config.orig_url
@@ -617,20 +660,14 @@ export function urlRewriteFunction(
  * wombatWorkers.js is not present
  */
 export function initWombatWorker(config) {
-  const current_url = self.location.href;
-
-  // Keep REPLAY_MARKER as part of the computed prefix rather than subtracting it
-  // away, exactly as head_insert.html does.
-  const path = config.path.startsWith(REPLAY_MARKER)
-    ? config.path.slice(REPLAY_MARKER.length)
-    : config.path;
+  const current_url = config.current_url || self.location.href;
 
   const info = getWombatInfo(
     current_url,
     config.orig_host,
     config.orig_scheme,
     config.orig_url,
-    current_url.substring(0, current_url.length - path.length),
+    config.prefix || getReplayPrefix(current_url, config.path),
   );
 
   if (typeof self.WBWombat !== 'function') {
@@ -749,6 +786,7 @@ export default {
   extractOriginalURLFunction: extractOriginalURLFunction,
   urlRewriteFunction: urlRewriteFunction,
   getWombatInfo: getWombatInfo,
+  getReplayPrefix: getReplayPrefix,
   randomUUIDFromBytes: randomUUIDFromBytes,
   sha1Bytes: sha1Bytes,
   sha256Bytes: sha256Bytes,
