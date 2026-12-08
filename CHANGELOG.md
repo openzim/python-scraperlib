@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `HtmlRewriter` now inserts the head insert block only once, for the document's first `<head>`: pages embedding a nested HTML document or malformed markup with repeated `<head>` tags no longer run the inline script twice and throw a `SyntaxError` (#417)
+- JS rewriter: a stored script's body is now valid in module scope, so a module worker (`new Worker(url, { type: "module" })`) starts instead of getting an `error` event before it runs a single line ; module code is always strict mode code, where the `let arguments` the classic prelude declared is a `SyntaxError`, so the prelude no longer binds it and the one rule that referenced it (`location =`) passes `[]`, exactly as strict scripts already did ; the rewriter also no longer infers module-ness only from an `import` at the very start of the file, so a module worker entry point whose banner comment precedes its imports is stored as a module (module declaration import, rewritten specifiers) rather than as a classic script wrapped in a block, where its `import` statement is a `SyntaxError` too — the top level parse already used for globals hoisting decides whenever a line starts with `import` or `export` but the wabac.js regexes did not match (openzim/python-scraperlib#437) ; a module worker still gets no URL rewriting, which needs a shim import that is only expressible in module scope, while the same body is stored for both scopes
 
 ## [5.6.0] - 2026-11-20
 
