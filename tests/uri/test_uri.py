@@ -49,6 +49,14 @@ from zimscraperlib.uri import rebuild_uri
             },
             "http://localhost",
         ),
+        ("http://[::1]:8080/a", {}, "http://[::1]:8080/a"),
+        ("http://[::1]:8080/a", {"path": "/b"}, "http://[::1]:8080/b"),
+        (
+            "http://user:pass@[::1]/a",
+            {"query": "q=1"},
+            "http://user:pass@[::1]/a?q=1",
+        ),
+        ("http://localhost", {"port": 0}, "http://localhost:0"),
     ],
 )
 def test_rebuild_uri(uri: str, changes: dict[str, Any], expected: str):
