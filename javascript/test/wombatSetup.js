@@ -1,7 +1,7 @@
 import test from 'ava';
 import nodeCrypto from 'node:crypto';
 
-import utils, { REPLAY_MARKER } from '../src/wombatSetup.js';
+import utils, { initWombatWorker, REPLAY_MARKER } from '../src/wombatSetup.js';
 
 function textBytes(s) {
   return new TextEncoder().encode(s);
@@ -181,4 +181,85 @@ test('nominalWbInfo', (t) => {
   t.is(wmInfo.wombat_scheme, t.context.originalScheme);
   t.is(wmInfo.wombat_sec, 0);
   t.is(wmInfo.wombat_ts, '');
+});
+
+// initWombatWorker runs in worker scope, where `self` is the global object and
+// wombatWorkers.js has put WBWombat on it. Both are faked here; ava runs these
+// files serially, so the real global is simply restored afterwards.
+function withFakeWorkerScope(t, locationHref, hasWBWombat) {
+  const previous = globalThis.self;
+  const built = [];
+  globalThis.self = {
+    location: { href: locationHref },
+  };
+  if (hasWBWombat) {
+    globalThis.self.WBWombat = function (info) {
+      built.push(info);
+    };
+  }
+  t.teardown(() => {
+    globalThis.self = previous;
+  });
+  return built;
+}
+
+test('initWombatWorkerDerivesPrefixFromItsOwnPath', (t) => {
+  const path = REPLAY_MARKER + 'www.example.com/js/worker.js';
+  const built = withFakeWorkerScope(
+    t,
+    t.context.prefix + 'www.example.com/js/worker.js',
+    true,
+  );
+
+  const wmInfo = initWombatWorker({
+    path: path,
+    orig_host: t.context.originalHost,
+    orig_scheme: t.context.originalScheme,
+    orig_url: 'https://www.example.com/js/worker.js',
+  });
+
+  t.is(wmInfo.prefix, t.context.prefix);
+  t.is(built.length, 1);
+  t.is(built[0], wmInfo);
+});
+
+test('initWombatWorkerUsesTheGivenPrefix', (t) => {
+  // A blob worker's own location says nothing about where the ZIM is served
+  // from, so the page passes prefix and current_url in instead.
+  const currentUrl = t.context.prefix + 'www.example.com/index.html';
+  const built = withFakeWorkerScope(
+    t,
+    'blob:http://library.kiwix.org/9c3f1f1e-0000-4000-8000-000000000000',
+    true,
+  );
+
+  const wmInfo = initWombatWorker({
+    prefix: t.context.prefix,
+    current_url: currentUrl,
+    orig_host: t.context.originalHost,
+    orig_scheme: t.context.originalScheme,
+    orig_url: 'https://www.example.com/index.html',
+  });
+
+  t.is(wmInfo.prefix, t.context.prefix);
+  t.is(wmInfo.top_url, currentUrl);
+  t.is(
+    wmInfo.rewrite_function('https://www.example.com/js/chunk.js'),
+    t.context.prefix + 'www.example.com/js/chunk.js',
+  );
+  t.is(built.length, 1);
+});
+
+test('initWombatWorkerWithoutWombatWorkersJs', (t) => {
+  withFakeWorkerScope(t, 'blob:http://library.kiwix.org/not-a-zim-path', false);
+
+  t.is(
+    initWombatWorker({
+      prefix: t.context.prefix,
+      orig_host: t.context.originalHost,
+      orig_scheme: t.context.originalScheme,
+      orig_url: 'https://www.example.com/index.html',
+    }),
+    null,
+  );
 });

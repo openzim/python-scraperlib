@@ -440,6 +440,57 @@ WORKER_REWRITE_URL_PATCHED = (
     "return t?this.prefixMod?this.prefixMod+t:t:e}"
 )
 
+# --- wombat.js: set a blob worker up the way a stored one is ----------
+#
+# `rewriteWorker` reads the code of a `blob:`/`javascript:` worker back and
+# prepends its own bootstrap to it, because a blob worker's code never went
+# through any server-side rewriting. That bootstrap loads wombatWorkers.js and
+# constructs `WBWombat` with a `prefix`/`prefixMod` pair, which is all a pywb
+# replay needs -- but not a ZIM, whose paths are not built by prefixing (see
+# the wombatWorkers.js patch below). So a blob worker came up with no usable
+# rewriting at all, and asked for original URLs that are not in the ZIM.
+#
+# The replacement hands the same `getWombatInfo()` the page and a stored worker
+# get to `initWombatWorker()`, which is also where `rewrite_function` comes
+# from. `prefix` and `current_url` are passed in rather than left to the worker
+# to derive: a blob worker's own location is an opaque `blob:` URL, which says
+# nothing about where the ZIM is served from.
+#
+# It also sets `__wb_worker_setup_done`, the flag the JS rewriter's own
+# bootstrap checks. A blob worker whose code is the text of a stored script --
+# what a bundler inlining its worker chunk produces -- carries that bootstrap,
+# whose `importScripts()` paths are relative to the stored script's ZIM path
+# and cannot resolve against a `blob:` base URL.
+#
+# This assumes zimscraperlib's own `wb_info`, where `static_prefix` is always
+# set (see getWombatInfo in javascript/src/wombatSetup.js).
+REWRITE_WORKER_ORIGINAL = (
+    "if(this.wb_info.static_prefix||this.wb_info.ww_rw_script)"
+    "{var h=this.$wbwindow.document.baseURI;"
+    's="(function() { self.importScripts(\'"+'
+    '(this.wb_info.ww_rw_script||this.wb_info.static_prefix+"wombatWorkers.js")'
+    "+\"'); new WBWombat({'prefix': '\"+this.wb_abs_prefix+"
+    "\"', 'prefixMod': '\"+this.wb_abs_prefix+\"wkrf_/', 'originalURL': \""
+    '+JSON.stringify(h)+"}); })();"+s}'
+)
+
+REWRITE_WORKER_PATCHED = (
+    "if(this.wb_info.static_prefix||this.wb_info.ww_rw_script)"
+    "{var h=this.$wbwindow.document.baseURI;"
+    's="(function() { self.__wb_worker_setup_done = true; self.importScripts("'
+    "+JSON.stringify("
+    'this.wb_info.ww_rw_script||this.wb_info.static_prefix+"wombatWorkers.js")'
+    '+", "+JSON.stringify(this.wb_info.static_prefix+"wombatSetup.js")'
+    '+"); if (self.wombatSetup && self.wombatSetup.initWombatWorker) '
+    '{ self.wombatSetup.initWombatWorker("+JSON.stringify({'
+    "current_url:h,"
+    "orig_host:this.wb_info.wombat_host,"
+    "orig_scheme:this.wb_info.wombat_scheme,"
+    "orig_url:this.wb_info.url||h,"
+    "prefix:this.wb_abs_prefix"
+    '})+"); } })();"+s}'
+)
+
 worker_patches = [
     (
         "Worker-scope rewrite_function hook",
@@ -449,6 +500,11 @@ worker_patches = [
 ]
 
 patches = [
+    (
+        "Blob worker wombat setup",
+        REWRITE_WORKER_ORIGINAL,
+        REWRITE_WORKER_PATCHED,
+    ),
     ("fetch()/Request() POST-to-GET conversion", FETCH_ORIGINAL, FETCH_PATCHED),
     ("fetch()/Request() POST-to-GET conversion", REQUEST_ORIGINAL, REQUEST_PATCHED),
     (
