@@ -1,7 +1,11 @@
 import test from 'ava';
 import nodeCrypto from 'node:crypto';
 
-import utils, { initWombatWorker, REPLAY_MARKER } from '../src/wombatSetup.js';
+import utils, {
+  getReplayPrefix,
+  initWombatWorker,
+  REPLAY_MARKER,
+} from '../src/wombatSetup.js';
 
 function textBytes(s) {
   return new TextEncoder().encode(s);
@@ -181,6 +185,39 @@ test('nominalWbInfo', (t) => {
   t.is(wmInfo.wombat_scheme, t.context.originalScheme);
   t.is(wmInfo.wombat_sec, 0);
   t.is(wmInfo.wombat_ts, '');
+});
+
+test('getReplayPrefix', (t) => {
+  t.is(
+    getReplayPrefix(
+      t.context.prefix + 'www.example.com/path1/resource1.html',
+      REPLAY_MARKER + 'www.example.com/path1/resource1.html',
+    ),
+    t.context.prefix,
+  );
+});
+
+test('getReplayPrefixWithoutCollectionSegment', (t) => {
+  // The degenerate case REPLAY_MARKER exists for: served from the root, the
+  // prefix must still be '<root>/-/' and never '' or '/' (openzim/zimit#589).
+  t.is(
+    getReplayPrefix(
+      'http://kiwix.app/-/www.example.com/index.html',
+      REPLAY_MARKER + 'www.example.com/index.html',
+    ),
+    'http://kiwix.app/' + REPLAY_MARKER,
+  );
+});
+
+test('getReplayPrefixWithAPathNotCarryingTheMarker', (t) => {
+  // A static asset's path is not normalize()'d, so it carries no marker.
+  t.is(
+    getReplayPrefix(
+      'http://kiwix.app/content/myzim/_zim_static/wombatSetup.js',
+      '_zim_static/wombatSetup.js',
+    ),
+    'http://kiwix.app/content/myzim/',
+  );
 });
 
 // initWombatWorker runs in worker scope, where `self` is the global object and
