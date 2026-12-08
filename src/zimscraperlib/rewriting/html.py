@@ -141,14 +141,8 @@ def get_html_rewrite_context(tag: str, attrs: AttrsList) -> str:
     return tag
 
 
-def extract_base_href(content: str) -> str | None:
-    """Extract base href value from HTML content
-
-    This is done in a specific function before real parsing / rewriting of any HTML
-    because we need this information before rewriting any link since we might have stuff
-    before the <base> tag in html head (e.g. <link> for favicons)
-    """
-    soup = BeautifulSoup(content, features="lxml")
+def base_href_from_soup(soup: BeautifulSoup) -> str | None:
+    """Base href from a document that has already been parsed."""
     if not soup.head:
         return None
     for base in soup.head.find_all("base"):
@@ -159,6 +153,28 @@ def extract_base_href(content: str) -> str | None:
                 "href"
             ]
     return None
+
+
+def title_from_soup(soup: BeautifulSoup) -> str:
+    """Text of the first <title>, with character references decoded.
+
+    An empty first title stays empty. A later <title>, for example inside an inline
+    SVG, does not replace it. That matches document.title in a browser.
+    """
+    title = soup.find("title")
+    if title is None:
+        return ""
+    return title.get_text().strip()  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
+
+
+def extract_base_href(content: str) -> str | None:
+    """Extract base href value from HTML content
+
+    This is done in a specific function before real parsing / rewriting of any HTML
+    because we need this information before rewriting any link since we might have stuff
+    before the <base> tag in html head (e.g. <link> for favicons)
+    """
+    return base_href_from_soup(BeautifulSoup(content, features="lxml"))
 
 
 @cache
@@ -212,7 +228,12 @@ class HtmlRewriter(HTMLParser):
         self.head_insert_started = False
         self.head_insert_done = False
 
-        self.base_href = extract_base_href(content)
+        # One parse for the base href and the title. The HTMLParser below runs with
+        # convert_charrefs=False, so a title is delivered as separate data and entity
+        # pieces and only the text before the first '&' used to be kept.
+        soup = BeautifulSoup(content, features="lxml")
+        self.base_href = base_href_from_soup(soup)
+        self.title = title_from_soup(soup)
         self.css_rewriter = CssRewriter(self.url_rewriter, self.base_href)
         self.js_rewriter = JsRewriter(
             url_rewriter=self.url_rewriter,
