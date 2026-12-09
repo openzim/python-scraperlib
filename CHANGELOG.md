@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `HtmlRewriter` now inserts the head insert block only once, for the document's first `<head>`: pages embedding a nested HTML document or malformed markup with repeated `<head>` tags no longer run the inline script twice and throw a `SyntaxError` (#417)
+- `Metadata` (and `CustomMetadata`/`XCustomMetadata`) now rejects an empty `io.BytesIO` or file-like value when empty is not allowed, like it already did for empty `bytes` (#425)
 
 ## [5.6.0] - 2026-11-20
 
