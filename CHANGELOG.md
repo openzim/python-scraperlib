@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The JS rewriter now emits the worker bootstrap on a standalone script which mentions none of `GLOBAL_OVERRIDES` but does mention `postMessage`, `onmessage`, `importScripts`, `fetch` or `XMLHttpRequest`, which is what a classic worker body calling `fetch()` and answering through `postMessage()` looks like ; such a worker used to be stored with no wombat setup and no URL rewriting, so its first request failed (openzim/python-scraperlib#436, openzim/warc2zim#524)
 - `HtmlRewriter` now inserts the head insert block only once, for the document's first `<head>`: pages embedding a nested HTML document or malformed markup with repeated `<head>` tags no longer run the inline script twice and throw a `SyntaxError` (#417)
 
 ## [5.6.0] - 2026-11-20
