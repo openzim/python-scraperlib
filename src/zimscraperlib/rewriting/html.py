@@ -336,8 +336,12 @@ class HtmlRewriter(HTMLParser):
         self.send(f"<?{data}>")
 
     def unknown_decl(self, data: str):
-        """Overwrite unknown_decl from HTMLParser"""
-        self.handle_decl(data)  # pragma: no cover
+        """Overwrite unknown_decl from HTMLParser
+
+        HTMLParser calls this for CDATA sections, passing everything between `<![`
+        and `]]>`, so put both back to keep the section as it was.
+        """
+        self.send(f"<![{data}]]>")
 
 
 DropAttributeCallable = Callable[..., bool]

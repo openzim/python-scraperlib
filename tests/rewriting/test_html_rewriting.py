@@ -69,6 +69,10 @@ from .utils import ContentForTests
         ContentForTests(input_="<!DOCTYPE html>A simple string with doctype"),
         ContentForTests(input_="A simple string with <!-- cc --> comment"),
         ContentForTests(input_="A simple string with <?xml ?> pi"),
+        ContentForTests(input_="<p>A simple string with <![CDATA[x]]> CDATA</p>"),
+        ContentForTests(input_="<svg><text><![CDATA[Hi]]></text></svg>"),
+        ContentForTests(input_="<math><mi><![CDATA[x<y]]></mi></math>"),
+        ContentForTests(input_="<svg><text><![CDATA[a]]>b<![CDATA[]]></text></svg>"),
         ContentForTests(
             input_='<script type="module" '
             'src="data:application/javascript;base64,QQQQ"></script>'
