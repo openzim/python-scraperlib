@@ -158,6 +158,29 @@ class TestNormalize:
                 "http://example.com/r%C3%A9sum%C3%A9%2Fr%C3%A9sum%C3%A9",
                 "example.com/résumé%2Frésumé",
             ),
+            # same for an encoded `?` (%3F) in the path, so it stays distinguishable
+            # from the start of the query string
+            (
+                "http://example.com/a%3Fb",
+                "example.com/a%3Fb",
+            ),
+            (
+                "http://example.com/a%3fb",
+                "example.com/a%3Fb",
+            ),
+            (
+                "http://example.com/a?b",
+                "example.com/a?b",
+            ),
+            (
+                "http://example.com/wiki/What%3F?action=raw",
+                "example.com/wiki/What%3F?action=raw",
+            ),
+            # an encoded `?` in the query string is still decoded
+            (
+                "http://example.com/a?b=%3F",
+                "example.com/a?b=?",
+            ),
         ],
     )
     def test_normalize(self, url: str, zim_path: str):
@@ -271,6 +294,10 @@ class TestDenormalize:
             "https://example.com/a/_./b",
             "https://example.com/foo%2Fbar",
             "https://example.com/r%C3%A9sum%C3%A9%2Fr%C3%A9sum%C3%A9",
+            "https://example.com/a%3Fb",
+            "https://example.com/wiki/What%3F",
+            "https://example.com/wiki/What%3F?action=raw",
+            "https://example.com/a%3Fb%2Fc",
             "https://example.com/?foo=ba+r",
             "https://xn--exmple-cva.com/resource",
         ],
@@ -1591,6 +1618,9 @@ def test_remove_dot_segments_rejects_path_without_leading_slash():
         ("/foo%2F%2Fbar", "/foo%2F%2Fbar"),
         ("/r%C3%A9sum%C3%A9%2Fr%C3%A9sum%C3%A9", "/résumé%2Frésumé"),
         ("/%24%2F%24", "/$%2F$"),
+        ("/a%3Fb", "/a%3Fb"),
+        ("/a%3fb", "/a%3Fb"),  # normalized to uppercase
+        ("/a%3Fb%2Fc%20d", "/a%3Fb%2Fc d"),
         ("", ""),
     ],
 )

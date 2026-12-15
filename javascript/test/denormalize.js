@@ -4,10 +4,21 @@ import {
   REPLAY_MARKER,
   escapeDotSegments,
   unescapeDotSegments,
+  decodePath,
   denormalize,
   extractOriginalURLFunction,
   urlRewriteFunction,
 } from '../src/wombatSetup.js';
+
+test('decodePath', (t) => {
+  t.is(decodePath('/foo/bar'), '/foo/bar');
+  t.is(decodePath('/foo%2Fbar'), '/foo%2Fbar');
+  t.is(decodePath('/foo%2fbar'), '/foo%2Fbar');
+  t.is(decodePath('/a%3Fb'), '/a%3Fb');
+  t.is(decodePath('/a%3fb'), '/a%3Fb');
+  t.is(decodePath('/r%C3%A9sum%C3%A9%2Fr%C3%A9sum%C3%A9'), '/résumé%2Frésumé');
+  t.is(decodePath('/%24%3F%24%20'), '/$%3F$ ');
+});
 
 test('unescapeDotSegments', (t) => {
   t.is(unescapeDotSegments('a/_../b'), 'a/../b');
@@ -32,6 +43,8 @@ test('denormalizeRoundtrip', (t) => {
     ['example.com/resource', 'https://example.com/resource'],
     ['example.com/a/_../b', 'https://example.com/a/../b'],
     ['example.com/foo%2Fbar', 'https://example.com/foo%2Fbar'],
+    ['example.com/a%3Fb', 'https://example.com/a%3Fb'],
+    ['example.com/wiki/What%3F?x=1', 'https://example.com/wiki/What%3F?x=1'],
     [
       'example.com/résumé%2Frésumé',
       'https://example.com/r%C3%A9sum%C3%A9%2Fr%C3%A9sum%C3%A9',
