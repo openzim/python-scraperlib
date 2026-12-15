@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `HtmlRewriter` now inserts the head insert block only once, for the document's first `<head>`: pages embedding a nested HTML document or malformed markup with repeated `<head>` tags no longer run the inline script twice and throw a `SyntaxError` (#417)
-- `ArticleUrlRewriter.normalize()` and `wombatSetup.js`'s `urlRewriteFunction` no longer decode a percent-encoded `?` (`%3F`) in the path into a literal `?`, fixing a content collision between e.g. `/a%3Fb` (path `a?b`) and `/a?b` (path `a`, query `b`), and `denormalize()` turning such a path into a query string; `urlRewriteFunction` now also keeps a percent-encoded `/` (`%2F`) encoded, like `normalize()` already did since #406 (#443)
+- `wombatSetup.js`'s `urlRewriteFunction` no longer decodes a percent-encoded `/` (`%2F`) in the path into a literal `/`, matching what `ArticleUrlRewriter.normalize()` already does since #406 (#445)
 
 ## [5.6.0] - 2026-11-20
 

@@ -301,17 +301,16 @@ function escapeForURI(part, { isQuery } = {}) {
   return isQuery ? escaped.replaceAll('+', '%2B') : escaped;
 }
 
-// Decode a URL path, keeping a percent-encoded '/' or '?' encoded (normalized to
-// uppercase '%2F' / '%3F'), just like Python's `_unquote_path`: decoding them
-// would make them indistinguishable from an actual path separator or query
-// string start, e.g. '/a%3Fb' (path 'a?b') and '/a?b' (path 'a', query 'b')
-// would otherwise both become 'a?b'. Split first, so each piece is a complete,
-// independently decodable run (odd indexes are the captured separators).
+// Decode a URL path, keeping a percent-encoded '/' encoded (normalized to
+// uppercase '%2F'), just like Python's `_unquote_path`: decoding it would make
+// it indistinguishable from an actual path separator, e.g. '/foo%2Fbar' (one
+// segment) and '/foo/bar' (two segments) would otherwise both become 'foo/bar'.
+// Split first, so each piece is a complete, independently decodable run.
+// An encoded '?' (%3F) is decoded on purpose (known limitation, see
+// denormalize): a '?' in a ZIM path is always served as '%3F', so an
+// already-rewritten link with a query string must still decode to it.
 export function decodePath(path) {
-  return path
-    .split(/(%2F|%3F)/i)
-    .map((part, i) => (i % 2 ? part.toUpperCase() : decodeURIComponent(part)))
-    .join('');
+  return path.split(/%2F/i).map(decodeURIComponent).join('%2F');
 }
 
 export function denormalize(zimPath) {
@@ -329,22 +328,24 @@ export function denormalize(zimPath) {
   const rest = value.substring(slashIndex);
 
   // query, if any, starts at the first literal '?' normalize()/
-  // urlRewriteFunction inserted: a '?' within the path itself is kept encoded as
-  // '%3F' (see decodePath), so it cannot be mistaken for it (a ZIM path changed
-  // by a fuzzy rule may still be ambiguous, same best-effort caveat as
-  // fuzzy-rule lossiness)
+  // urlRewriteFunction inserted; ambiguous only if the path itself legitimately
+  // contains a literal '?' (a valid, if rare, ZIM path shape), same best-effort
+  // caveat as fuzzy-rule lossiness. In particular, an encoded '?' (%3F) in
+  // the original path is decoded on purpose by normalize()/urlRewriteFunction
+  // (known limitation: a '?' in a ZIM path is always served as '%3F', so '%3F'
+  // in a served URL already means the path/query separator), so '/a%3Fb' and
+  // '/a?b' share a ZIM path and this returns the latter
   const queryIndex = rest.indexOf('?');
   const pathPart = queryIndex === -1 ? rest : rest.substring(0, queryIndex);
   const queryPart = queryIndex === -1 ? null : rest.substring(queryIndex + 1);
 
-  // an already-percent-encoded '/' or '?' (literal '%2F' / '%3F', see
-  // decodePath) is passed through as-is: it is already valid percent-encoding,
+  // an already-percent-encoded '/' (literal '%2F') is passed through as-is: it
+  // is already valid percent-encoding (an encoded slash within one segment),
   // while every other '/' is a real path separator and must stay unescaped
-  // (odd indexes are the captured separators)
   const quotedPath = pathPart
-    .split(/(%2F|%3F)/)
-    .map((part, i) => (i % 2 ? part : escapeForURI(part)))
-    .join('');
+    .split('%2F')
+    .map((part) => escapeForURI(part))
+    .join('%2F');
   const quotedQuery =
     queryPart === null
       ? ''
@@ -379,7 +380,7 @@ export function extractOriginalURLFunction(escapedPath) {
   // fuzzified ZIM path `denormalize` expects (the same shape Python's
   // `denormalize` takes a `ZimPath.value` as). A literal `%2F` representing
   // an originally-escaped slash survived encoding as `%252F`, so this single
-  // decode correctly yields back `%2F`, not a bare slash (same for `%3F`).
+  // decode correctly yields back `%2F`, not a bare slash.
   //
   // Wrapped in try/catch: the caller only knows the value started with our
   // own prefix, not that what follows is actually a well-formed, normalize()
@@ -538,8 +539,8 @@ export function urlRewriteFunction(
   const decoded_host = serialized_host.substring(7, serialized_host.length - 1);
 
   // And the decoded path, only exception is that an empty path must resolve to '/' path
-  // (our convention, just like in Python), and that an encoded '/' or '?' is kept
-  // encoded (see decodePath)
+  // (our convention, just like in Python), and that an encoded '/' is kept encoded
+  // (see decodePath)
   const decoded_path =
     !absolute_url_parts.path || absolute_url_parts.path.length === 0
       ? '/'

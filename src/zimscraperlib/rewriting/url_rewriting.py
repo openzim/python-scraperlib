@@ -20,10 +20,15 @@ Entries are stored in the ZIM file using their decoded fully decoded path:
   "/foo%2Fbar" (one segment, containing a literal `/`) and "/foo/bar" (two segments)
   are both valid ZIM paths on their own, but they must stay distinct, as
   "foo%2Fbar" and "foo/bar" respectively, instead of both becoming "foo/bar"
-- the same goes for a percent-encoded `?` (`%3F`) in the path: it is kept encoded (as
-  `%3F`, uppercase) since a literal `?` would be read back as the start of the query
-  string, e.g. "/a%3Fb" (path "a?b") and "/a?b" (path "a", query "b") would otherwise
-  both become "a?b"
+- a percent-encoded `?` (`%3F`) in the path, on the contrary, is decoded on purpose,
+  which is a known limitation: it becomes indistinguishable from the query string
+  separator, so "/a%3Fb" and "/a?b" share the same ZIM path ("a?b"), and `denormalize`
+  returns the latter. This is because a `?` in a ZIM path is always served as `%3F`
+  (a bare `?` would be read as a query string by the reader), so in the URLs we serve
+  (e.g. an already-rewritten link "content.txt%3Fquery%3Dvalue"), `%3F` already
+  means "the `?` between path and query"; keeping it encoded would break such
+  already-rewritten links with a query string (common) to fix a collision between
+  "/a%3Fb" and "/a?b" (rare), see #443
 - even having multiple ? in a ZIM path is valid
   . This is valid :
     "foo/part/file with ? and +?who=Chip&Dale&question=It there any + here?"
@@ -134,49 +139,39 @@ COMPILED_DEFUZZY_RULES = [
 # docstring for why a bare `-` would not be enough.
 REPLAY_MARKER = "-/"
 
-# percent-encoded chars kept encoded in a ZIM path, see `_unquote_path`
-_KEPT_ENCODED_RX = re.compile(r"(%2f|%3f)", re.IGNORECASE)
+_ENCODED_SLASH_RX = re.compile(r"%2f", re.IGNORECASE)
 
 
 def _unquote_path(path: str) -> str:
-    """Unquote a path, keeping a percent-encoded '/' (`%2F`) or '?' (`%3F`) encoded
+    """Unquote a path, keeping a percent-encoded '/' (`%2F`) encoded
 
-    Unlike a plain `unquote(path)`, an encoded `/` or `?` is left encoded (normalized
-    to uppercase `%2F` / `%3F`) instead of being decoded to a literal character, so
-    that it stays distinguishable from an actual path separator or query string
-    start: decoding it would otherwise collide two genuinely different resources
-    into the same ZIM path, e.g. "/foo%2Fbar" (one segment, containing a literal
-    `/`) and "/foo/bar" (two segments) would otherwise both become "foo/bar", and
-    "/a%3Fb" (path "a?b") and "/a?b" (path "a", query "b") would both become "a?b".
+    Unlike a plain `unquote(path)`, an encoded `/` is left encoded (normalized to
+    uppercase `%2F`) instead of being decoded to a literal `/`, so that it stays
+    distinguishable from an actual path separator: decoding it would otherwise
+    collide two genuinely different resources into the same ZIM path, e.g.
+    "/foo%2Fbar" (one segment, containing a literal `/`) and "/foo/bar" (two
+    segments) would otherwise both become "foo/bar".
 
-    The path is split on the still-encoded `%2F` / `%3F` occurrences first, and each
-    piece is unquoted independently, rather than decoding everything except those in
-    a single pass. Both being fixed-width, ASCII-only percent-triplets, splitting on
-    them this way can never cut into a different, multi-byte percent-encoded
+    The path is split on the still-encoded `%2F` occurrences first, and each piece
+    is unquoted independently, rather than decoding everything except `%2F` in a
+    single pass. `%2F` being a fixed-width, ASCII-only percent-triplet, splitting on
+    it this way can never cut into a different, multi-byte percent-encoded
     sequence, so each piece is always a complete, independently decodable run.
     """
-    # odd indexes are the captured `%2F` / `%3F` separators
-    return "".join(
-        part.upper() if i % 2 else unquote(part)
-        for i, part in enumerate(_KEPT_ENCODED_RX.split(path))
-    )
+    return "%2F".join(unquote(part) for part in _ENCODED_SLASH_RX.split(path))
 
 
 def _requote_path(path: str) -> str:
-    """Requote a decoded ZIM path, keeping a literal '%2F' / '%3F' run unescaped
+    """Requote a decoded ZIM path, keeping a literal '%2F' run unescaped
 
-    Inverse of `_unquote_path`: splits on the still-literal, uppercase `%2F` / `%3F`
-    runs `_unquote_path` leaves behind (representing an originally-percent-encoded
-    `/` within a single path segment, or `?` within the path) and `quote`s
-    everything else, so that such a run is passed through as-is (it is already valid
-    percent-encoding) while any other character `_unquote_path` decoded (including a
+    Inverse of `_unquote_path`: splits on the still-literal, uppercase `%2F` runs
+    `_unquote_path` leaves behind (representing an originally-percent-encoded `/`
+    within a single path segment) and `quote`s everything else, so that a literal
+    `%2F` run is passed through as-is (it is already valid percent-encoding, meaning
+    an encoded slash) while any other character `_unquote_path` decoded (including a
     literal `%` coming from an original `%25`) is correctly re-escaped.
     """
-    # odd indexes are the captured `%2F` / `%3F` separators
-    return "".join(
-        part if i % 2 else quote(part, safe="/")
-        for i, part in enumerate(re.split(r"(%2F|%3F)", path))
-    )
+    return "%2F".join(quote(part, safe="/") for part in path.split("%2F"))
 
 
 def _remove_dot_segments(path: str) -> str:
@@ -658,8 +653,7 @@ class ArticleUrlRewriter:
 
         Decoding is done differently for the hostname (decoded with puny encoding) and
         the path and querystring (both decoded with url decoding), except for an
-        encoded '/' (%2F) or '?' (%3F) in the path which is kept encoded, see
-        `_unquote_path`.
+        encoded '/' (%2F) in the path which is kept encoded, see `_unquote_path`.
 
         The final transformation is the application of fuzzy rules (sourced from wabac)
         to transform some URLs into replay URLs and drop some useless stuff.
@@ -686,8 +680,8 @@ class ArticleUrlRewriter:
 
         if path:
             # unquote the path so that it is stored unencoded in the ZIM as required by
-            # ZIM specification, except for an encoded '/' (%2F) or '?' (%3F) which is
-            # kept encoded, see `_unquote_path`
+            # ZIM specification, except for an encoded '/' (%2F) which is kept encoded,
+            # see `_unquote_path`
             path = _unquote_path(path)
         else:
             # if path is empty, we need a "/" to remove ambiguities, e.g.
@@ -749,11 +743,12 @@ class ArticleUrlRewriter:
         host, _, rest = value.partition("/")
         rest = "/" + rest
 
-        # query, if any, starts at the first literal '?' `normalize` inserted: a
-        # '?' within the path itself is kept encoded as `%3F` by `normalize`, so it
-        # cannot be mistaken for it (a ZIM path not produced by `normalize`, or
-        # changed by a fuzzy rule, may still be ambiguous, same best-effort caveat
-        # as fuzzy-rule lossiness)
+        # query, if any, starts at the first literal '?' `normalize` inserted;
+        # ambiguous only if the path itself legitimately contains a literal '?'
+        # (a valid, if rare, ZIM path shape, see module docstring), same best-effort
+        # caveat as fuzzy-rule lossiness. In particular, an encoded '?' (%3F) in the
+        # original path was decoded on purpose by `normalize` (known limitation, see
+        # module docstring), so "/a%3Fb" comes back as "/a?b"
         path_part, sep, query_part = rest.partition("?")
 
         quoted_path = _requote_path(path_part)

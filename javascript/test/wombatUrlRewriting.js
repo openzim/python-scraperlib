@@ -361,9 +361,7 @@ test('contentWithEncodedQuestionMark', (t) => {
       undefined,
       undefined,
     ),
-    // encoded '?' in path is kept encoded in ZIM path (cont%3Fnt.txt), hence
-    // escaped once more in the URL
-    'http://library.kiwix.org/content/myzim_yyyy-mm/-/www.example.com/javascript/cont%253Fnt.txt',
+    'http://library.kiwix.org/content/myzim_yyyy-mm/-/www.example.com/javascript/cont%3Fnt.txt',
   );
 });
 
@@ -380,24 +378,7 @@ test('contentWithEncodedQuestionMarkAndQueryParam', (t) => {
       undefined,
       undefined,
     ),
-    'http://library.kiwix.org/content/myzim_yyyy-mm/-/www.example.com/javascript/cont%253Fnt.txt%3Fquery=value',
-  );
-});
-
-test('contentWithLiteralQuestionMarkIsAQuery', (t) => {
-  t.is(
-    urlRewriteFunction(
-      t.context.currentUrl,
-      t.context.originalHost,
-      t.context.originalScheme,
-      t.context.originalUrl,
-      t.context.prefix,
-      'https://www.example.com/javascript/cont?nt.txt',
-      undefined,
-      undefined,
-      undefined,
-    ),
-    'http://library.kiwix.org/content/myzim_yyyy-mm/-/www.example.com/javascript/cont%3Fnt.txt',
+    'http://library.kiwix.org/content/myzim_yyyy-mm/-/www.example.com/javascript/cont%3Fnt.txt%3Fquery=value',
   );
 });
 
@@ -1077,9 +1058,7 @@ test('simpleContentDomainNameInPath2', (t) => {
   );
 });
 
-// URL has already been statically rewritten and originally had a query parameter;
-// its '%3F' can't be told apart from an encoded '?' in an original path, which is
-// kept encoded (see decodePath), so it is escaped once more
+// URL has already been statically rewritten and originally had a query parameter
 test('relAlreadyEncoded', (t) => {
   t.is(
     urlRewriteFunction(
@@ -1093,7 +1072,7 @@ test('relAlreadyEncoded', (t) => {
       undefined,
       undefined,
     ),
-    'http://library.kiwix.org/content/myzim_yyyy-mm/-/www.example.com/javascript/content.txt%253Fquery=value',
+    'http://library.kiwix.org/content/myzim_yyyy-mm/-/www.example.com/javascript/content.txt%3Fquery=value',
   );
 });
 
