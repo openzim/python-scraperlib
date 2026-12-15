@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `convert_image` no longer fails with `OSError` when converting a palette (`P`) image to JPEG, or a grayscale image with alpha (`LA`) to JPEG or BMP
 - `HtmlRewriter` now inserts the head insert block only once, for the document's first `<head>`: pages embedding a nested HTML document or malformed markup with repeated `<head>` tags no longer run the inline script twice and throw a `SyntaxError` (#417)
 
 ## [5.6.0] - 2026-11-20
