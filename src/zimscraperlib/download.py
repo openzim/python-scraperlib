@@ -296,7 +296,9 @@ def get_retry_adapter(
 def get_session(max_retries: int | None = 5) -> requests.Session:
     """Session to hold cookies and connection pool together"""
     session = requests.Session()
-    session.mount("http", get_retry_adapter(max_retries))  # tied to http and https
+    # Requests picks the longest matching prefix, including its defaults.
+    session.mount("http://", get_retry_adapter(max_retries))
+    session.mount("https://", get_retry_adapter(max_retries))
     return session
 
 
