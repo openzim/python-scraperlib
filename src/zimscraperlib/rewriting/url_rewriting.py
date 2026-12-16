@@ -20,6 +20,15 @@ Entries are stored in the ZIM file using their decoded fully decoded path:
   "/foo%2Fbar" (one segment, containing a literal `/`) and "/foo/bar" (two segments)
   are both valid ZIM paths on their own, but they must stay distinct, as
   "foo%2Fbar" and "foo/bar" respectively, instead of both becoming "foo/bar"
+- a percent-encoded `?` (`%3F`) in the path, on the contrary, is decoded on purpose,
+  which is a known limitation: it becomes indistinguishable from the query string
+  separator, so "/a%3Fb" and "/a?b" share the same ZIM path ("a?b"), and `denormalize`
+  returns the latter. This is because a `?` in a ZIM path is always served as `%3F`
+  (a bare `?` would be read as a query string by the reader), so in the URLs we serve
+  (e.g. an already-rewritten link "content.txt%3Fquery%3Dvalue"), `%3F` already
+  means "the `?` between path and query"; keeping it encoded would break such
+  already-rewritten links with a query string (common) to fix a collision between
+  "/a%3Fb" and "/a?b" (rare), see #443
 - even having multiple ? in a ZIM path is valid
   . This is valid :
     "foo/part/file with ? and +?who=Chip&Dale&question=It there any + here?"
@@ -737,7 +746,9 @@ class ArticleUrlRewriter:
         # query, if any, starts at the first literal '?' `normalize` inserted;
         # ambiguous only if the path itself legitimately contains a literal '?'
         # (a valid, if rare, ZIM path shape, see module docstring), same best-effort
-        # caveat as fuzzy-rule lossiness
+        # caveat as fuzzy-rule lossiness. In particular, an encoded '?' (%3F) in the
+        # original path was decoded on purpose by `normalize` (known limitation, see
+        # module docstring), so "/a%3Fb" comes back as "/a?b"
         path_part, sep, query_part = rest.partition("?")
 
         quoted_path = _requote_path(path_part)

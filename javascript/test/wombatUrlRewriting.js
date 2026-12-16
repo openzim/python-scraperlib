@@ -382,6 +382,23 @@ test('contentWithEncodedQuestionMarkAndQueryParam', (t) => {
   );
 });
 
+test('contentWithEncodedSlash', (t) => {
+  t.is(
+    urlRewriteFunction(
+      t.context.currentUrl,
+      t.context.originalHost,
+      t.context.originalScheme,
+      t.context.originalUrl,
+      t.context.prefix,
+      'https://www.example.com/javascript/foo%2fbar.txt',
+      undefined,
+      undefined,
+      undefined,
+    ),
+    'http://library.kiwix.org/content/myzim_yyyy-mm/-/www.example.com/javascript/foo%252Fbar.txt',
+  );
+});
+
 test('contentWithEncodedStar', (t) => {
   t.is(
     urlRewriteFunction(

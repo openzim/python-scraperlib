@@ -301,6 +301,18 @@ function escapeForURI(part, { isQuery } = {}) {
   return isQuery ? escaped.replaceAll('+', '%2B') : escaped;
 }
 
+// Decode a URL path, keeping a percent-encoded '/' encoded (normalized to
+// uppercase '%2F'), just like Python's `_unquote_path`: decoding it would make
+// it indistinguishable from an actual path separator, e.g. '/foo%2Fbar' (one
+// segment) and '/foo/bar' (two segments) would otherwise both become 'foo/bar'.
+// Split first, so each piece is a complete, independently decodable run.
+// An encoded '?' (%3F) is decoded on purpose (known limitation, see
+// denormalize): a '?' in a ZIM path is always served as '%3F', so an
+// already-rewritten link with a query string must still decode to it.
+export function decodePath(path) {
+  return path.split(/%2F/i).map(decodeURIComponent).join('%2F');
+}
+
 export function denormalize(zimPath) {
   // Best-effort reverse of the host+path+query flattening done in
   // urlRewriteFunction (see there for the forward direction this mirrors).
@@ -318,7 +330,11 @@ export function denormalize(zimPath) {
   // query, if any, starts at the first literal '?' normalize()/
   // urlRewriteFunction inserted; ambiguous only if the path itself legitimately
   // contains a literal '?' (a valid, if rare, ZIM path shape), same best-effort
-  // caveat as fuzzy-rule lossiness
+  // caveat as fuzzy-rule lossiness. In particular, an encoded '?' (%3F) in
+  // the original path is decoded on purpose by normalize()/urlRewriteFunction
+  // (known limitation: a '?' in a ZIM path is always served as '%3F', so '%3F'
+  // in a served URL already means the path/query separator), so '/a%3Fb' and
+  // '/a?b' share a ZIM path and this returns the latter
   const queryIndex = rest.indexOf('?');
   const pathPart = queryIndex === -1 ? rest : rest.substring(0, queryIndex);
   const queryPart = queryIndex === -1 ? null : rest.substring(queryIndex + 1);
@@ -523,11 +539,12 @@ export function urlRewriteFunction(
   const decoded_host = serialized_host.substring(7, serialized_host.length - 1);
 
   // And the decoded path, only exception is that an empty path must resolve to '/' path
-  // (our convention, just like in Python)
+  // (our convention, just like in Python), and that an encoded '/' is kept encoded
+  // (see decodePath)
   const decoded_path =
     !absolute_url_parts.path || absolute_url_parts.path.length === 0
       ? '/'
-      : decodeURIComponent(absolute_url_parts.path);
+      : decodePath(absolute_url_parts.path);
 
   // And the decoded query, only exception is that + sign must resolve to ' ' to avoid
   // confusion (our convention, just like in Python). The `+` -> ' ' substitution must

@@ -4,10 +4,23 @@ import {
   REPLAY_MARKER,
   escapeDotSegments,
   unescapeDotSegments,
+  decodePath,
   denormalize,
   extractOriginalURLFunction,
   urlRewriteFunction,
 } from '../src/wombatSetup.js';
+
+test('decodePath', (t) => {
+  t.is(decodePath('/foo/bar'), '/foo/bar');
+  t.is(decodePath('/foo%2Fbar'), '/foo%2Fbar');
+  t.is(decodePath('/foo%2fbar'), '/foo%2Fbar');
+  t.is(decodePath('/r%C3%A9sum%C3%A9%2Fr%C3%A9sum%C3%A9'), '/résumé%2Frésumé');
+  t.is(decodePath('/%24%2F%24%20'), '/$%2F$ ');
+  // an already-rewritten '%252F' decodes back to '%2F'
+  t.is(decodePath('/foo%252Fbar'), '/foo%2Fbar');
+  // decoded on purpose, known limitation (see denormalize)
+  t.is(decodePath('/a%3Fb'), '/a?b');
+});
 
 test('unescapeDotSegments', (t) => {
   t.is(unescapeDotSegments('a/_../b'), 'a/../b');
@@ -107,4 +120,27 @@ test('extractOriginalURLFunctionRealisticRoundtrip', (t) => {
   );
   t.true(rewritten.startsWith(prefix));
   t.is(extractOriginalURLFunction(rewritten.slice(prefix.length)), originalUrl);
+});
+
+test('extractOriginalURLEncodedQuestionMarkInPath', (t) => {
+  // known limitation (see denormalize): an encoded '?' in the original path is
+  // decoded on purpose, so it comes back as a query string separator
+  const prefix =
+    'http://library.kiwix.org/content/myzim_yyyy-mm/' + REPLAY_MARKER;
+  const rewritten = urlRewriteFunction(
+    prefix + 'example.com/index.html',
+    'example.com',
+    'https',
+    'https://example.com/index.html',
+    prefix,
+    'https://example.com/a%3Fb',
+    undefined,
+    undefined,
+    undefined,
+  );
+  t.is(rewritten, prefix + 'example.com/a%3Fb');
+  t.is(
+    extractOriginalURLFunction(rewritten.slice(prefix.length)),
+    'https://example.com/a?b',
+  );
 });
