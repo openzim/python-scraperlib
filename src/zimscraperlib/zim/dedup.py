@@ -31,6 +31,9 @@ class Deduplicator:
     memory consumption will come from the paths we have to keep. This hashing algorithm
     is not meant for security purpose since one might infer original content from
     hashes, but this is not our use case.
+
+    The item size (4 bytes) is prepended to the digest to further reduce the risk
+    of collisions, so items must be smaller than 4GB.
     """
 
     def __init__(self, creator: Creator):
@@ -51,20 +54,28 @@ class Deduplicator:
         existing_item = None
         if any(_filter.match(path) is not None for _filter in self.filters):
             if content:
-                digest = xxhash.xxh32(
+                content_bytes = (
                     content.encode() if isinstance(content, str) else content
-                ).digest()
+                )
+                size = len(content_bytes)
+                digest = xxhash.xxh32(content_bytes).digest()
             else:
                 if not fpath:
                     raise Exception("Either content or fpath are mandatory")
                 xxh32 = xxhash.xxh32()
+                size = 0
                 with open(fpath, "rb") as f:
                     while True:
                         data = f.read(CONTENT_BUFFER_READ_SIZE)  # read content in chunk
                         if not data:
                             break
+                        size += len(data)
                         xxh32.update(data)
                 digest = xxh32.digest()
+
+            # prefix the digest with the item size so that two items whose
+            # xxh32 digests collide are still told apart (unless same size)
+            digest = size.to_bytes(4, "big") + digest
 
             if existing_item := self.added_items.get(digest):
                 self.creator.add_alias(
