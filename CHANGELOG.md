@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `HtmlRewriter` now inserts the head insert block only once, for the document's first `<head>`: pages embedding a nested HTML document or malformed markup with repeated `<head>` tags no longer run the inline script twice and throw a `SyntaxError` (#417)
+- `urlRewriteFunction` now keeps the fragment on the rewritten URL, while still leaving it out of the ZIM path, as the Python rewriter already does ; without it wombat's location re-sync navigated the document back to the fragment-less URL on every in-page anchor, so `:target`-driven UI never opened (#448)
 
 ## [5.6.0] - 2026-11-20
 
