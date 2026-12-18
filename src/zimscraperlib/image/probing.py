@@ -97,7 +97,7 @@ def format_for(
             "Cannot guess image format from file suffix when byte array is passed"
         )
 
-    return known_extensions[src.suffix] if src.suffix in known_extensions else None
+    return known_extensions.get(src.suffix.lower())
 
 
 def is_valid_image(
