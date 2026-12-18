@@ -105,3 +105,27 @@ def test_missing_content(tmp_path: pathlib.Path):
         deduplicator.filters.append(re.compile(".*"))
         with pytest.raises(Exception, match="Either content or fpath are mandatory"):
             deduplicator.add_item_for("welcome", None)
+
+
+def test_deduplicator_digest_collision_different_size(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+):
+    class CollidingHasher:
+        def __init__(self, *args: Any, **kwargs: Any):
+            pass
+
+        def update(self, data: bytes):
+            pass
+
+        def digest(self) -> bytes:
+            return b"\x00" * 4
+
+    monkeypatch.setattr("zimscraperlib.zim.dedup.xxhash.xxh32", CollidingHasher)
+
+    with Creator(tmp_path / "test.zim", "welcome").config_dev_metadata() as creator:
+        deduplicator = Deduplicator(creator)
+        deduplicator.filters.append(re.compile(".*"))
+        deduplicator.add_item_for("short", None, content=b"abc")
+        deduplicator.add_item_for("long", None, content=b"abcdef")
+
+        assert sorted(deduplicator.added_items.values()) == ["long", "short"]
