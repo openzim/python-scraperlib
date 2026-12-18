@@ -50,7 +50,7 @@ class Deduplicator:
         """Add an item at given path or an alias"""
         existing_item = None
         if any(_filter.match(path) is not None for _filter in self.filters):
-            if content:
+            if content is not None:
                 digest = xxhash.xxh32(
                     content.encode() if isinstance(content, str) else content
                 ).digest()

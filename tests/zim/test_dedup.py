@@ -105,3 +105,18 @@ def test_missing_content(tmp_path: pathlib.Path):
         deduplicator.filters.append(re.compile(".*"))
         with pytest.raises(Exception, match="Either content or fpath are mandatory"):
             deduplicator.add_item_for("welcome", None)
+
+
+@pytest.mark.parametrize("content", [b"", ""])
+def test_empty_content(tmp_path: pathlib.Path, content: bytes | str):
+    fpath = tmp_path / "test.zim"
+    with Creator(fpath, "").config_dev_metadata() as creator:
+        deduplicator = Deduplicator(creator)
+        deduplicator.filters.append(re.compile(".*"))
+        for path in ("empty1.css", "empty2.css"):
+            deduplicator.add_item_for(path, content=content, mimetype="text/css")
+        assert list(deduplicator.added_items.values()) == ["empty1.css"]
+
+    reader = Archive(fpath)
+    for path in ("empty1.css", "empty2.css"):
+        assert bytes(reader.get_item(path).content) == b""
