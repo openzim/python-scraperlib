@@ -18,6 +18,7 @@ from zimscraperlib.download import (
     DownloadError,
     YoutubeDownloader,
     _format_size,  # pyright: ignore[reportPrivateUsage]
+    get_session,
     has_user_agent_header,
     is_wikimedia_upload_url,
     save_large_file,
@@ -42,15 +43,23 @@ def get_dest_file(tmp_path: pathlib.Path):
     return tmp_path.joinpath("favicon.ico")
 
 
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_session_retries(scheme: str):
+    with get_session(max_retries=3) as session:
+        adapter = session.get_adapter(f"{scheme}://example.org")
+        assert isinstance(adapter, requests.adapters.HTTPAdapter)
+        assert adapter.max_retries.total == 3
+
+
 def test_missing_dest():
     with pytest.raises(requests.exceptions.ConnectionError):
-        stream_file(url="http://some_url", byte_stream=io.BytesIO())
+        stream_file(url="http://some_url", byte_stream=io.BytesIO(), max_retries=0)
 
 
 def test_invalid_url(tmp_path: pathlib.Path, invalid_url: str):
     dest_file = tmp_path / "favicon.ico"
     with pytest.raises(requests.exceptions.ConnectionError):
-        stream_file(url=invalid_url, fpath=dest_file)
+        stream_file(url=invalid_url, fpath=dest_file, max_retries=0)
 
 
 def test_no_output_supplied(valid_http_url: str):
