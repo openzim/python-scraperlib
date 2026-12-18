@@ -1051,6 +1051,9 @@ def test_format_for_real_images_content_bytes(
         ("image.gif", "GIF"),
         ("image.webp", "WEBP"),
         ("image.svg", "SVG"),
+        ("image.JPG", "JPEG"),
+        ("image.Png", "PNG"),
+        ("image.SVG", "SVG"),
         ("image.raster", None),
     ],
 )
