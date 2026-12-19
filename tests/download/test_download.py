@@ -521,6 +521,51 @@ def test_save_large_file_restarts_when_server_ignores_range(
     assert get_mock.call_args.kwargs["headers"]["Range"] == "bytes=18-"
 
 
+def test_save_large_file_keeps_partial_file_on_retryable_http_status(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transient HTTP error while resuming does not discard downloaded bytes."""
+    get_mock = MagicMock(
+        side_effect=[
+            FakeResponse(
+                200,
+                [b"hello "],
+                raise_while_streaming=requests.ConnectionError("dropped"),
+            ),
+            FakeResponse(503),
+            FakeResponse(206, [b"world"]),
+        ]
+    )
+    monkeypatch.setattr(requests.Session, "get", get_mock)
+    monkeypatch.setattr("zimscraperlib.download.time.sleep", MagicMock())
+
+    fpath = tmp_path / "out.zim"
+    save_large_file("https://example.com/file.zim", fpath)
+
+    assert fpath.read_bytes() == b"hello world"
+    assert [
+        call.kwargs["headers"].get("Range") for call in get_mock.call_args_list
+    ] == [None, "bytes=6-", "bytes=6-"]
+
+
+def test_save_large_file_restarts_when_range_is_not_satisfiable(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A partial file already as long as the remote one is downloaded again."""
+    fpath = tmp_path / "out.zim"
+    fpath.with_name("out.zim.part").write_bytes(b"fresh")
+
+    get_mock = MagicMock(side_effect=[FakeResponse(416), FakeResponse(200, [b"fresh"])])
+    monkeypatch.setattr(requests.Session, "get", get_mock)
+
+    save_large_file("https://example.com/file.zim", fpath)
+
+    assert fpath.read_bytes() == b"fresh"
+    assert [
+        call.kwargs["headers"].get("Range") for call in get_mock.call_args_list
+    ] == ["bytes=5-", None]
+
+
 def test_save_large_file_does_not_retry_non_retryable_http_status(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
