@@ -129,7 +129,9 @@ class BestMp4(YoutubeConfig):
 
 
 _RETRYABLE_HTTP_STATUS_CODES = (413, 429, 500, 502, 503, 504)
-_HTTP_PARTIAL_CONTENT = 206
+_HTTP_RANGE_NOT_SATISFIABLE = 416
+# responses to a Range request which require to start over: range ignored or invalid
+_RESTART_STATUS_CODES = (200, _HTTP_RANGE_NOT_SATISFIABLE)
 _DOWNLOAD_BLOCK_SIZE = 1024 * 1024
 _DOWNLOAD_CONNECT_TIMEOUT = 30
 _DOWNLOAD_READ_TIMEOUT = 60
@@ -214,12 +216,14 @@ def save_large_file(  # noqa: PLR0917
                     headers=request_headers,
                     timeout=(_DOWNLOAD_CONNECT_TIMEOUT, _DOWNLOAD_READ_TIMEOUT),
                 ) as response:
-                    if resume_from and response.status_code != _HTTP_PARTIAL_CONTENT:
-                        logger.warning(
-                            f"{url} does not support resuming, restarting download"
-                        )
+                    # any other status says nothing about resume support: keep what
+                    # has already been downloaded for the next attempt
+                    if resume_from and response.status_code in _RESTART_STATUS_CODES:
+                        logger.warning(f"Cannot resume {url}, restarting download")
                         tmp_fpath.unlink(missing_ok=True)
                         resume_from = 0
+                        if response.status_code == _HTTP_RANGE_NOT_SATISFIABLE:
+                            continue
                     response.raise_for_status()
                     content_length = response.headers.get("Content-Length")
                     total_size = (
