@@ -558,12 +558,28 @@ export function urlRewriteFunction(
   // such as a dynamic `import()` specifier or a `location` assignment, neither
   // of which goes through the server-side HTML/CSS/JS rewriter where this
   // can't happen).
+  // Re-append the fragment, if any. It is deliberately not part of the ZIM path
+  // (the host+path+query flattening above drops it, and neither the fuzzy rules
+  // nor the ZIM entry lookup may ever see it), but it still has to survive the
+  // rewrite: wombat's own location re-sync (checkAllLocations -> updateLocation,
+  // every 500ms) compares extractOriginalURL() of the real location against
+  // extractOriginalURL() of WB_wombat_location and, on a difference, assigns
+  // `location.href = rewriteUrl(...)`. Since extractOriginalURLFunction()
+  // preserves a fragment, dropping it here makes that comparison diverge
+  // permanently: following any in-page anchor re-navigates the document to the
+  // fragment-less URL, so `:target`-driven UI (e.g. an off-canvas menu) can
+  // never open. See openzim/python-scraperlib#396.
+  const fragment = absolute_url_parts.fragment
+    ? '#' + absolute_url_parts.fragment
+    : '';
+
   const finalUrl =
     prefix +
     encodeURIComponent(escapedPath)
       .replaceAll('%2F', '/')
       .replaceAll('%3D', '=')
-      .replaceAll('%2C', ',');
+      .replaceAll('%2C', ',') +
+    fragment;
 
   console.debug(
     'urlRewriten:\n\t- current_url: ' +

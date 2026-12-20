@@ -883,6 +883,87 @@ test('anchor', (t) => {
   );
 });
 
+// A URL that *carries* a fragment is not the same case as the bare '#anchor'
+// above: it goes through the full host+path+query flattening, which deliberately
+// leaves the fragment out of the ZIM path. The fragment must still survive onto
+// the rewritten URL, otherwise wombat's own location re-sync (checkAllLocations
+// -> updateLocation, which hands rewriteUrl the absolute original URL including
+// its fragment) navigates the document back to the fragment-less URL and
+// ':target'-driven UI can never open. Matches what the Python rewriter has
+// always done (see tests/rewriting/test_url_rewriting.py).
+test('completeUrlWithFragment', (t) => {
+  t.is(
+    urlRewriteFunction(
+      t.context.currentUrl,
+      t.context.originalHost,
+      t.context.originalScheme,
+      t.context.originalUrl,
+      t.context.prefix,
+      'https://www.example.com/path2/resource2.html#anchor',
+      undefined,
+      undefined,
+      undefined,
+    ),
+    t.context.prefix + 'www.example.com/path2/resource2.html#anchor',
+  );
+});
+
+test('relativeUrlWithFragment', (t) => {
+  t.is(
+    urlRewriteFunction(
+      t.context.currentUrl,
+      t.context.originalHost,
+      t.context.originalScheme,
+      t.context.originalUrl,
+      t.context.prefix,
+      '/path2/resource2.html#anchor',
+      undefined,
+      undefined,
+      undefined,
+    ),
+    t.context.prefix + 'www.example.com/path2/resource2.html#anchor',
+  );
+});
+
+test('urlWithQueryAndFragment', (t) => {
+  t.is(
+    urlRewriteFunction(
+      t.context.currentUrl,
+      t.context.originalHost,
+      t.context.originalScheme,
+      t.context.originalUrl,
+      t.context.prefix,
+      'https://www.example.com/path2/resource2.html?key=value#anchor',
+      undefined,
+      undefined,
+      undefined,
+    ),
+    t.context.prefix +
+      'www.example.com/path2/resource2.html%3Fkey=value#anchor',
+  );
+});
+
+// The exact shape wombat's location re-sync passes in: the current document's
+// own URL plus a fragment. It has to rewrite back onto the very same document,
+// so that assigning the result to location.href is a same-document fragment
+// navigation rather than a reload that drops the fragment.
+test('sameDocumentUrlWithFragment', (t) => {
+  t.is(
+    urlRewriteFunction(
+      t.context.currentUrl,
+      t.context.originalHost,
+      t.context.originalScheme,
+      t.context.originalUrl,
+      t.context.prefix,
+      t.context.originalUrl + '#anchor',
+      undefined,
+      undefined,
+      undefined,
+    ),
+    t.context.currentUrl + '#anchor',
+  );
+});
+
 test('star', (t) => {
   t.is(
     urlRewriteFunction(
