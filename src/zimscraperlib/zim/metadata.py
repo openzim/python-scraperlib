@@ -240,7 +240,7 @@ class Metadata(MetadataBase[bytes]):
             bvalue = value.read()
             if isinstance(value, SupportsSeekableRead) and value.seekable():
                 value.seek(last_pos)
-        if not self.empty_allowed and not value:
+        if not self.empty_allowed and not bvalue:
             raise ValueError("Missing value (empty not allowed)")
         return bvalue
 
