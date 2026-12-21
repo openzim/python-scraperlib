@@ -85,6 +85,16 @@ GLOBALS_CONCAT_STR = (
 
 GLOBALS_RX = re.compile(GLOBALS_CONCAT_STR)
 
+WORKER_HINTS = [
+    "postMessage",
+    "onmessage",
+    "importScripts",
+    "fetch",
+    "XMLHttpRequest",
+]
+
+WORKER_HINT_RX = re.compile(r"\b(?:" + "|".join(WORKER_HINTS) + r")\b")
+
 # This will replace `this` in code. The `_____WB$wombat$check$this$function_____`
 # will "see" with wombat and may return a "wrapper" around `this`
 this_rw = "_____WB$wombat$check$this$function_____(this)"
@@ -330,6 +340,7 @@ class JsRewriter(RxRewriter):
         notify_js_module: Callable[[ZimPath], None] | None,
         *,
         inline: bool = False,
+        is_worker: bool | None = None,
     ):
         """
         Args:
@@ -338,9 +349,15 @@ class JsRewriter(RxRewriter):
         is always loaded from a URL, so inline JS can never be a worker body and
         does not need the worker bootstrap -- which would otherwise be prepended
         to every inline script and every event handler attribute.
+          is_worker: when known, whether this script is executed as a worker
+        body. This is the exact signal at WARC creation time (e.g. the request's
+        ``Sec-Fetch-Dest`` is ``worker``/``serviceworker``). ``True`` forces the
+        worker bootstrap even when no watched global / heuristic matches.
+        ``False`` disables it. ``None`` falls back to content heuristics.
         """
         super().__init__(None)
         self.inline = inline
+        self.is_worker = is_worker
         # url_rewriter first: _init_local_declaration needs it to resolve the
         # paths of the statics its worker bootstrap imports.
         self.url_rewriter = url_rewriter
@@ -365,16 +382,18 @@ class JsRewriter(RxRewriter):
         replay proxy, which rewrites per request and can branch on
         `Sec-Fetch-Dest`.
 
-        Two known limitations, both deliberate:
+        Whether it is emitted is decided by `WORKER_HINT_RX` rather than by
+        `GLOBALS_RX` (see `rewrite`), so that a script naming none of
+        `GLOBAL_OVERRIDES` but calling `fetch` or `postMessage` is covered: that
+        is what a worker body usually looks like, and it used to be stored with
+        no rewriting at all. Emitting it on every standalone script instead
+        would add it to every JS asset in every ZIM, including the many that
+        need no rewriting at all, while a hint matching a page asset only costs
+        those bytes. A script matching neither gets nothing, as before.
 
-        * this rides along with the globals prelude, so a standalone script
-          referencing none of `GLOBAL_OVERRIDES` does not get it. Emitting it
-          unconditionally would add it to every JS asset in every ZIM, including
-          the many that need no rewriting at all, which is not worth covering a
-          worker that never mentions `self`.
-        * module workers cannot use `importScripts` at all; they would need the
-          shim imported through the module declaration path instead (see
-          `_get_module_decl`), which is not done yet.
+        One deliberate limitation: module workers cannot use `importScripts` at
+        all; they would need the shim imported through the module declaration
+        path instead (see `_get_module_decl`), which is not done yet.
         """
         article_url = self.url_rewriter.article_url.value
         parts = urlsplit(article_url)
@@ -419,7 +438,7 @@ class JsRewriter(RxRewriter):
         for decl in local_decls:
             buffer += f"""let {decl} = {assign_func}("{decl}");\n"""
         buffer += "let arguments;\n"
-        if self.inline:
+        if self.inline or self.is_worker is False:
             return buffer + "\n"
         return self._init_worker_bootstrap() + buffer + "\n"
 
@@ -499,6 +518,11 @@ class JsRewriter(RxRewriter):
             new_text = self._wrap(new_text, GLOBAL_OVERRIDES)
             if opts.get("inline", False):
                 new_text = new_text.replace("\n", " ")
+        elif not (self.inline or opts.get("inline", False)):
+            if self.is_worker is True or (
+                self.is_worker is None and WORKER_HINT_RX.search(text)
+            ):
+                new_text = self._init_worker_bootstrap() + new_text
 
         return new_text
 
