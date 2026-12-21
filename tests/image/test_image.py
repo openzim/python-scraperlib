@@ -1262,3 +1262,17 @@ def test_optimize_any_image(
         ),
     )
     assert os.path.getsize(dst) < os.path.getsize(src)
+
+
+@pytest.mark.parametrize(
+    "mode,fmt",
+    [("P", "JPEG"), ("P", "BMP"), ("LA", "JPEG"), ("LA", "BMP"), ("PA", "JPEG")],
+)
+def test_convert_image_drops_unsupported_mode(mode: str, fmt: str):
+    src = io.BytesIO()
+    Image.new(mode, (20, 10)).save(src, "TIFF" if mode == "PA" else "PNG")
+
+    dst = io.BytesIO()
+    convert_image(src, dst, fmt=fmt)
+
+    assert Image.open(dst).format == fmt
