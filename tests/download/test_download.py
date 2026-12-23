@@ -4,7 +4,7 @@ import pathlib
 import re
 from collections.abc import Iterator
 from typing import ClassVar
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 import requests
@@ -774,3 +774,33 @@ def test_get_options_override_outtmpl_other_vars(
             assert overriden[key] == value
         else:
             assert overriden[key] == custom_outtmpl
+
+
+def test_stream_file_closes_the_file_when_the_body_fails(tmp_path: pathlib.Path):
+    dest = tmp_path / "partial.bin"
+    session = requests.Session()
+    response = MagicMock()
+    response.headers = requests.structures.CaseInsensitiveDict()
+    response.raise_for_status.return_value = None
+
+    def chunks(_block_size: int):
+        yield b"abc"
+        raise OSError("connection reset")
+
+    response.iter_content.side_effect = chunks
+    session.get = Mock(return_value=response)
+    opened: list[io.BufferedWriter] = []
+
+    def spy_open(path: pathlib.Path, mode: str):
+        handle = open(path, mode)
+        opened.append(handle)
+        return handle
+
+    with pytest.raises(OSError, match="connection reset"), patch(
+        "zimscraperlib.download.open", spy_open
+    ):
+        stream_file("https://example.test/file", fpath=dest, session=session)
+
+    assert len(opened) == 1
+    assert opened[0].closed
+    response.close.assert_called_once()

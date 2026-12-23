@@ -375,26 +375,31 @@ def stream_file(  # noqa: PLR0917
     resp.raise_for_status()
 
     total_downloaded = 0
-    if fpath is not None:
-        fpath_handler = open(fpath, "wb")
-    else:
-        fpath_handler = None
+    fpath_handler = open(fpath, "wb") if fpath is not None else None
 
-    for data in resp.iter_content(block_size):
-        total_downloaded += len(data)
+    try:
+        for data in resp.iter_content(block_size):
+            total_downloaded += len(data)
+            if fpath_handler:
+                fpath_handler.write(data)
+            if byte_stream:
+                byte_stream.write(data)
+
+            # stop downloading/reading if we're just testing first block
+            if only_first_block:
+                break
+    finally:
+        # A mid-download error used to skip this and leave the file open.
         if fpath_handler:
-            fpath_handler.write(data)
-        if byte_stream:
-            byte_stream.write(data)
-
-        # stop downloading/reading if we're just testing first block
-        if only_first_block:
-            break
+            fpath_handler.close()
+        resp.close()
 
     logger.debug(f"Downloaded {total_downloaded} bytes from {url}")
 
-    if fpath_handler:
-        fpath_handler.close()
-    elif isinstance(byte_stream, SupportsSeekableWrite) and byte_stream.seekable():
+    if (
+        fpath_handler is None
+        and isinstance(byte_stream, SupportsSeekableWrite)
+        and byte_stream.seekable()
+    ):
         byte_stream.seek(0)
     return total_downloaded, resp.headers
