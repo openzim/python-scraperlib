@@ -8,7 +8,20 @@ from bs4 import BeautifulSoup, element
 from zimscraperlib.types import ARTICLE_MIME
 
 
-def find_title_in(content: str | BinaryIO | TextIO, mime_type: str | None) -> str:
+def _read_html_file(fpath: pathlib.Path) -> str | bytes:
+    """Content of an HTML file, decoded if it is UTF-8
+
+    Raw bytes are returned otherwise, so that BeautifulSoup finds out the encoding
+    (byte order mark, <meta charset>, …)"""
+    try:
+        return fpath.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return fpath.read_bytes()
+
+
+def find_title_in(
+    content: str | bytes | BinaryIO | TextIO, mime_type: str | None
+) -> str:
     """Extracted title from HTML content
 
     blank on failure to extract and non-HTML files"""
@@ -20,14 +33,16 @@ def find_title_in(content: str | BinaryIO | TextIO, mime_type: str | None) -> st
 
 def find_title_in_file(fpath: pathlib.Path, mime_type: str | None) -> str:
     """Extracted title from an HTML file"""
+    # do not read other files, they might be big
+    if mime_type != ARTICLE_MIME:
+        return ""
     try:
-        with open(fpath) as fh:
-            return find_title_in(fh, mime_type)
+        return find_title_in(_read_html_file(fpath), mime_type)
     except Exception:
         return ""
 
 
-def find_language_in(content: str | BinaryIO | TextIO, mime_type: str) -> str:
+def find_language_in(content: str | bytes | BinaryIO | TextIO, mime_type: str) -> str:
     """Extracted language from HTML content
 
     blank on failure to extract and non-HTML files"""
@@ -57,8 +72,10 @@ def find_language_in(content: str | BinaryIO | TextIO, mime_type: str) -> str:
 
 def find_language_in_file(fpath: pathlib.Path, mime_type: str) -> str:
     """Extracted language from an HTML file"""
+    # do not read other files, they might be big
+    if mime_type != ARTICLE_MIME:
+        return ""
     try:
-        with open(fpath) as fh:
-            return find_language_in(fh, mime_type)
+        return find_language_in(_read_html_file(fpath), mime_type)
     except Exception:
         return ""
