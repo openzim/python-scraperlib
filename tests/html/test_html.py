@@ -110,3 +110,40 @@ def test_find_language(tmp_path: pathlib.Path, html_page: str):
 )
 def test_find_language_order(html_string: str, expected_language: str):
     assert find_language_in(html_string, "text/html") == expected_language
+
+
+@pytest.mark.parametrize(
+    "encoding, declaration, title",
+    [
+        pytest.param("utf-8", '<meta charset="utf-8">', "Été à la mer", id="utf-8"),
+        pytest.param("utf-8", "", "Été à la mer", id="utf-8-undeclared"),
+        pytest.param(
+            "utf-8",
+            '<meta charset="iso-8859-1">',
+            "Été à la mer",
+            id="utf-8-wrongly-declared",
+        ),
+        pytest.param(
+            "iso-8859-1", '<meta charset="iso-8859-1">', "Été à la mer", id="latin-1"
+        ),
+        pytest.param(
+            "windows-1251",
+            "<meta http-equiv='Content-Type' "
+            "content='text/html; charset=windows-1251'>",
+            "Привет",
+            id="cyrillic-http-equiv",
+        ),
+        pytest.param("shift_jis", '<meta charset="shift_jis">', "日本語", id="sjis"),
+        pytest.param("utf-16", "", "Été à la mer", id="utf-16-bom"),
+    ],
+)
+def test_find_in_file_encodings(
+    tmp_path: pathlib.Path, encoding: str, declaration: str, title: str
+):
+    fpath = tmp_path / "test.html"
+    fpath.write_bytes(
+        f"<html lang='fr'><head>{declaration}<title>{title}</title></head>"
+        "<body></body></html>".encode(encoding)
+    )
+    assert find_title_in_file(fpath, "text/html") == title
+    assert find_language_in_file(fpath, "text/html") == "fr"
