@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `getReplayPrefix()` in `wombatSetup.js`, computing the prefix a document is served from out of the URL it was reached with and its own ZIM path (keeping `REPLAY_MARKER` as part of it, see openzim/zimit#589) ; `head_insert.html` and `initWombatWorker()` both call it instead of each carrying their own copy of that computation
 - `scp_alias_hosts` fuzzy rule canonicalising the SCP wiki's alias hosts (`scpwiki.com`, `www.scpwiki.com`, `www.scp-wiki.net`) onto `scp-wiki.wikidot.com` ; all of them serve the same wiki with HTTP 200 rather than a redirect, so without it the same article lands at several ZIM paths and cross-host links resolve to nothing (#423, openzim/zim-requests#402)
 
+### Changed
+
+- Vendor colorthief 0.2.1 as `zimscraperlib.image.colorthief`, reading pixels with `Image.get_flattened_data()` instead of `Image.getdata()` which is removed in Pillow 14; colors computed by `get_colors` are unchanged, `colorthief` is not a dependency anymore and the minimum Pillow version is now 12.1 (#365)
+
 ### Fixed
 
 - `HtmlRewriter` now inserts the head insert block only once, for the document's first `<head>`: pages embedding a nested HTML document or malformed markup with repeated `<head>` tags no longer run the inline script twice and throw a `SyntaxError` (#417)
