@@ -23,8 +23,12 @@ import weakref
 from contextlib import suppress
 from types import TracebackType
 
-import libzim.writer  # pyright: ignore[reportMissingModuleSource]
-import PIL.Image
+from zimscraperlib._extras import missing_extra
+
+try:
+    import libzim.writer  # pyright: ignore[reportMissingModuleSource]
+except ModuleNotFoundError as exc:
+    raise missing_extra("zim", exc) from exc
 
 from zimscraperlib import logger
 from zimscraperlib.constants import FRONT_ARTICLE_MIMETYPES
@@ -33,7 +37,6 @@ from zimscraperlib.filesystem import (
     get_content_mimetype,
     get_file_mimetype,
 )
-from zimscraperlib.i18n import is_valid_iso_639_3
 from zimscraperlib.types import get_mime_for_name
 from zimscraperlib.typing import Callback
 from zimscraperlib.zim.indexing import IndexData
@@ -141,8 +144,11 @@ class Creator(libzim.writer.Creator):
         Note: title indexing is always performed by libzim and cannot be
         disabled via this method; only the full-text index is toggled."""
         language = language or self._get_first_language_metadata_value() or ""
-        if indexing and not is_valid_iso_639_3(language):
-            raise ValueError("Not a valid ISO-639-3 language code")
+        if indexing:
+            from zimscraperlib.i18n import is_valid_iso_639_3  # noqa: PLC0415
+
+            if not is_valid_iso_639_3(language):
+                raise ValueError("Not a valid ISO-639-3 language code")
         super().config_indexing(indexing, language)
         self.__indexing_configured = True
         self.__indexing_value = indexing
@@ -161,7 +167,9 @@ class Creator(libzim.writer.Creator):
             # illustration mandates an Image
             if re.match(r"^Illustration_(\d+)x(\d+)@(\d+)$", name):
                 try:
-                    with PIL.Image.open(io.BytesIO(metadata.libzim_value)) as img:
+                    from PIL import Image  # noqa: PLC0415
+
+                    with Image.open(io.BytesIO(metadata.libzim_value)) as img:
                         logger.debug(
                             f"Metadata: {name} is a {len(metadata.libzim_value)} bytes "
                             f"{img.size[0]}x{img.size[1]}px {img.format} Image"
@@ -525,6 +533,5 @@ class Creator(libzim.writer.Creator):
 
 
 _live_creators: weakref.WeakSet[Creator] = weakref.WeakSet()
-
 
 atexit.register(Creator._abandon_live_creators)  # pyright: ignore[reportPrivateUsage]
