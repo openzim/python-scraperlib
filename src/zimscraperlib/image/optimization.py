@@ -26,7 +26,6 @@ import tempfile
 import warnings
 from dataclasses import dataclass
 
-import piexif  # pyright: ignore[reportMissingTypeStubs]
 from optimize_images.img_aux_processing import (  # pyright: ignore[reportMissingTypeStubs]
     do_reduce_colors,
     rebuild_palette,
@@ -154,21 +153,6 @@ def optimize_jpeg(
             else src.getbuffer().nbytes
         )
 
-        had_exif = False
-        if src_format == "JPEG":
-            if (
-                not isinstance(src, pathlib.Path)
-                and piexif.load(  # pyright: ignore[reportUnknownMemberType]
-                    src.getvalue()
-                )["Exif"]
-            ) or (
-                isinstance(src, pathlib.Path)
-                and piexif.load(str(src))[  # pyright: ignore[reportUnknownMemberType]
-                    "Exif"
-                ]
-            ):
-                had_exif = True
-
         if src_format != "JPEG" and img.mode == "RGBA":
             img = img.convert("RGB")  # noqa: PLW2901
 
@@ -190,25 +174,13 @@ def optimize_jpeg(
                 optimize=True,
                 progressive=use_progressive_jpg,
                 format="JPEG",
+                exif=img.info.get("exif", b"")
+                if options.keep_exif and src_format == "JPEG"
+                else b"",
             )
 
             if isinstance(dst, io.BytesIO):
                 dst.seek(0)
-
-            if options.keep_exif and had_exif:
-                piexif.transplant(  # pyright: ignore[reportUnknownMemberType]
-                    exif_src=(
-                        str(src.resolve())
-                        if isinstance(src, pathlib.Path)
-                        else src.getvalue()
-                    ),
-                    image=(
-                        str(dst.resolve())
-                        if isinstance(dst, pathlib.Path)
-                        else dst.getvalue()
-                    ),
-                    new_file=dst,
-                )
         except Exception as exc:  # pragma: no cover
             if isinstance(dst, pathlib.Path) and dst.exists():
                 dst.unlink()

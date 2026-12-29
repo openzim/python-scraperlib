@@ -895,6 +895,20 @@ def test_remove_png_transparency(png_image: pathlib.Path, tmp_path: pathlib.Path
     assert os.path.getsize(dst) == 2352
 
 
+@pytest.mark.parametrize("keep_exif", [True, False])
+def test_jpeg_orientation_without_exif_subifd(*, keep_exif: bool):
+    src = io.BytesIO()
+    exif = Image.Exif()
+    exif[274] = 6  # Orientation: rotate 90 degrees clockwise
+    Image.new("RGB", (32, 16)).save(src, format="JPEG", exif=exif)
+
+    result = optimize_jpeg(src, options=OptimizeJpgOptions(keep_exif=keep_exif))
+
+    assert isinstance(result, io.BytesIO)
+    with Image.open(result) as image:
+        assert image.getexif().get(274) == (6 if keep_exif else None)
+
+
 def test_jpeg_exif_preserve(jpg_exif_image: pathlib.Path, tmp_path: pathlib.Path):
     # in filesystem
     dst = tmp_path / "out.jpg"
